@@ -18,7 +18,7 @@ await p.evaluate(() => {
   const d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:50;pointer-events:none'
   d.innerHTML = '<div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(6,7,10,.78) 0,rgba(6,7,10,.25) 46%,transparent 70%)"></div>'
     + '<div style="position:absolute;left:64px;top:170px;font:900 132px/0.9 system-ui,sans-serif;color:#eef2f6;letter-spacing:.01em">LAST<span style="display:block;color:#ffb547">BRAKE</span></div>'
-    + '<div style="position:absolute;left:68px;top:440px;font:800 30px system-ui,sans-serif;color:#eef2f6;letter-spacing:.06em">300 km/h &nbsp;/&nbsp; 1200 m</div>'
+    + '<div style="position:absolute;left:68px;top:440px;font:800 30px system-ui,sans-serif;color:#eef2f6;letter-spacing:.06em">300 km/h &nbsp;/&nbsp; 2200 m</div>'
   document.body.appendChild(d)
 })
 await p.waitForTimeout(200)

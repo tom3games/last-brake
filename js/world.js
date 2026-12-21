@@ -1,9 +1,9 @@
-import * as THREE from "three";
-import { trackAt, targets, deckZ } from "./targets.js";
+import * as THREE from "../vendor/three.module.min.js";
+import { trackAt, targets, deckZ, D0, D1, registerSurfaces } from "./targets.js";
 import { P } from './core.js';
 import { CAR, GAP, NOSE, fronts, EDGE, HEIGHT, SPAN } from './overrun.js';
+import { indexSurfaces } from './surfaces.js';
 export { trackAt };
-const D0=-900, D1=1700;
 const _t = {};
 export function pointAt(d, lat, y, v = new THREE.Vector3()) {
   trackAt(d, _t);
@@ -37,6 +37,7 @@ function sweep(prof, d0, d1, step = 2, uvScale = 0.1) {
 }
 
 function canvasTex(w, h, draw, o = {}) {
+  if(typeof document==='undefined')return new THREE.Texture();
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c);
@@ -92,6 +93,11 @@ function makeStop(root,stripe,dark){
     }
   });
   const red=new THREE.MeshBasicMaterial({map:tex,toneMapped:false,side:THREE.DoubleSide});
+  // 走行時は表、落下カットは裏から読む。
+  red.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+      THREE.ShaderChunk.map_fragment.replace('vMapUv','(gl_FrontFacing ? vMapUv : vec2(1.-vMapUv.x,vMapUv.y))'));
+  };
   const lamp=new THREE.MeshBasicMaterial({color:0xff3a13,toneMapped:false});
   const parts=[];
   function part(mesh,x,y,z,side,lift,spin){
@@ -106,16 +112,16 @@ function makeStop(root,stripe,dark){
       const v=i/(seam.length-1),j=i*2;
       for(const x of [cut,s*2.6]){
         pos.push(x-s*1.3,(v-.5)*2.6,0);
-        uv.push(.5-x/5.2,v);
+        uv.push(.5+x/5.2,v);
       }
-      if(i)idx.push(j-2,j-1,j,j,j-1,j+1);
+      if(i)idx.push(...(s>0?[j-2,j-1,j,j,j-1,j+1]:[j,j-1,j-2,j+1,j-1,j]));
     });
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
     g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);
-    part(new THREE.Mesh(g,red),s*1.3,3.55,-.22,s,6+s,2.9);
-    part(new THREE.Mesh(new THREE.BoxGeometry(.32,3.95,.35),dark),s*1.95,2,.18,s,2,4.2);
-    part(new THREE.Mesh(new THREE.BoxGeometry(4.7,.62,.4),stripe),s*2.35,1.38,0,s,3-s,5.3);
+    part(new THREE.Mesh(g,red),s*1.3,3.55,0,s,6+s,2.9);
+    part(new THREE.Mesh(new THREE.BoxGeometry(.32,3.95,.35),dark),s*1.95,2,-.28,s,2,4.2);
+    part(new THREE.Mesh(new THREE.BoxGeometry(4.7,.62,.4),stripe),s*2.35,1.38,-.22,s,3-s,5.3);
     part(new THREE.Mesh(new THREE.BoxGeometry(1.45,.19,.28),lamp),s*3.8,1.84,0,s,5,7);
   }
   function update(t,speed){
@@ -164,15 +170,17 @@ export function makeWorld(renderer, quality) {
   stripeTex.repeat.x=2;
   const stripe = new THREE.MeshStandardMaterial({map:stripeTex,roughness:.45});
   function road(group,from,to){
-    function band(profile,material,step=4,uv=.1){
-      group.add(new THREE.Mesh(sweep(profile,from,to,step,uv),material));
+    function band(profile,material,step=4,uv=.1,anchor=['ground',8]){
+      const mesh=new THREE.Mesh(sweep(profile,from,to,step,uv),material);
+      mesh.userData.anchor=anchor;
+      group.add(mesh);
     }
     band([[-6.4,-1.6],[-6.4,0],[6.4,0],[6.4,-1.6]],conc);
     band([[6.4,-1.6],[-6.4,-1.6]],dark);
     for(const s of [-1,1]){
-      band([[s*6.4,-1.6],[s*6.5,.9],[s*6.3,1],[s*6.2,0]],conc);
+      band([[s*6.4,-1.6],[s*6.5,.9],[s*6.3,1],[s*6.2,0]],conc,4,.1,['parapet',2]);
       const x=s*.75;
-      band([[x-.05,0],[x-.05,.16],[x+.05,.16],[x+.05,0]],steel);
+      band([[x-.05,0],[x-.05,.16],[x+.05,.16],[x+.05,0]],steel,4,.1,['rail',5]);
     }
     band([[-1.4,.02],[1.4,.02]],sleepers,2,1.2);
   }
@@ -195,11 +203,11 @@ export function makeWorld(renderer, quality) {
     pointAt(d,0,-(HEIGHT+1.5)/2,v);
     pierI.setMatrixAt(i,m4.compose(v,q,sc));
   });
-  root.add(pierI);
+  pierI.userData.anchor=['pier',4];root.add(pierI);
   for(let i=0;i<spans.length;i++){
     const pier=new THREE.Mesh(pierG,conc);
     pointAt(end-SPAN*(i+.5),0,-(HEIGHT+1.5)/2,pier.position);
-    spans[i].add(pier);
+    pier.userData.anchor=pierI.userData.anchor;spans[i].add(pier);
   }
   const barrier=makeStop(root,stripe,dark);
   function collapse(times){
@@ -234,7 +242,7 @@ export function makeWorld(renderer, quality) {
     m4.compose(v, q, new THREE.Vector3(w, h+HEIGHT-24, dep)); bI.setMatrixAt(i, m4);
     col.setHSL(0.6 + R() * 0.08, 0.08, 0.55 + R() * 0.3); bI.setColorAt(i, col);
   }
-  root.add(bI);
+  bI.userData.anchor=['building',.65];root.add(bI);
   // 遠くの街の影（板）
   const farTex = canvasTex(1024, 128, (x, w, h) => {
     x.clearRect(0, 0, w, h);
@@ -248,7 +256,7 @@ export function makeWorld(renderer, quality) {
   }
   // 海（夕日を映す）
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshStandardMaterial({ color: 0x1f2434, roughness: 0.12, metalness: 0.6 }));
-  sea.rotation.x = -Math.PI / 2; sea.position.y = -HEIGHT-1; root.add(sea);
+  sea.rotation.x = -Math.PI / 2; sea.position.y = -HEIGHT-1; sea.userData.anchor=['seabed',64];root.add(sea);
   // 高架下の大通り。車線、横断歩道、車の灯で落下中の高さと移動量を見せる。
   const street=canvasTex(1024,1024,(x,w,h)=>{
     x.fillStyle='#363441';x.fillRect(0,0,w,h);
@@ -286,17 +294,17 @@ export function makeWorld(renderer, quality) {
   street.repeat.set(9,20);
   const ground=new THREE.Mesh(new THREE.PlaneGeometry(900,2000),new THREE.MeshBasicMaterial({map:street}));
   pointAt(P.len,0,-HEIGHT,ground.position);
-  ground.rotation.set(-Math.PI/2,-_t.th,0,'YXZ');root.add(ground);
+  ground.rotation.set(-Math.PI/2,-_t.th,0,'YXZ');ground.userData.anchor=['street',64];root.add(ground);
   const blocks=new THREE.InstancedMesh(bG,bMat,48);
   for(let i=0;i<48;i++){
-    const side=i%2?1:-1,d=1218+Math.floor(i/2)*25;
+    const side=i%2?1:-1,d=P.len+18+Math.floor(i/2)*25;
     pointAt(d,side*(side<0?22:42),-HEIGHT,v);
     q.setFromAxisAngle(new THREE.Vector3(0,1,0),-_t.th);
     blocks.setMatrixAt(i,m4.compose(v,q,sc.set(16,14+R()*54,16+R()*7)));
   }
-  root.add(blocks);
+  blocks.userData.anchor=bI.userData.anchor;root.add(blocks);
   // 沿線のビル・鉄脚を地上まで延長する。
-  const bases=targets.filter(a=>a.d>970);
+  const bases=targets.filter(a=>a.boxes.length && !['fence','roof','vault','building'].includes(a.kind));
   const supports=new THREE.InstancedMesh(bG,conc,bases.length);
   bases.forEach((a,i)=>{
     const b=a.boxes[0];
@@ -304,7 +312,8 @@ export function makeWorld(renderer, quality) {
     q.setFromAxisAngle(new THREE.Vector3(0,1,0),-trackAt(a.d).th);
     supports.setMatrixAt(i,m4.compose(v,q,sc.set(b.w,HEIGHT+b.min[1],b.l)));
   });
-  root.add(supports);
+  supports.userData.anchor=['foundation',3];root.add(supports);
+  registerSurfaces(add=>indexSurfaces(root,add));
   return { root, barrier, collapse, ...structures(root,conc,dark) };
 }
 
@@ -523,18 +532,9 @@ function structures(root,concrete,iron) {
   }
   const hidden=new THREE.Matrix4().makeScale(0,0,0).setPosition(0,-200,0);
   function set(id,down){
+    targets[id].sway=0;
     for(const {mesh,i,m} of parts[id]){
-      const a=targets[id];
-      let mat=m;
-      if(down){
-        mat=hidden;
-        if(a.kind==='tower'){
-          // 外壁が落ち、セットバックした本体だけが残る
-          mat=m.clone().scale(new THREE.Vector3(.72,1,.92));
-          mat.elements[12]+=Math.sign(a.lat)*2.5;
-        }
-      }
-      mesh.setMatrixAt(i,mat);
+      mesh.setMatrixAt(i,down?hidden:m);
       mesh.instanceMatrix.needsUpdate=true;
     }
     if(down) broken.add(id);
@@ -550,11 +550,26 @@ function structures(root,concrete,iron) {
       mesh.setColorAt(i,tint);mesh.instanceColor.needsUpdate=true;
     }
   }
+  const moving=new Set(),shifted=new THREE.Matrix4();
+  function sway(id,offset){
+    if(targets[id].fixed||broken.has(id))return;
+    targets[id].sway=offset;
+    for(const {mesh,i,m} of parts[id]){
+      shifted.copy(m).elements[12]+=offset;
+      mesh.setMatrixAt(i,shifted);mesh.instanceMatrix.needsUpdate=true;
+    }
+    moving.add(id);
+  }
+  function settle(){
+    for(const id of moving)if(!broken.has(id))set(id,false);
+    moving.clear();
+  }
   function reset(){
+    settle();
     for(const id of broken)set(id,false);
     for(const id of stressed)stress(id,0);
     broken.clear();stressed.clear();
   }
-  return {breakPart(id){set(id,true);},reset,stress,parts};
+  return {breakPart(id){set(id,true);},reset,stress,sway,settle,parts};
 
 }

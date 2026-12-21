@@ -1,8 +1,8 @@
 // DOM なし。1/60 秒の固定刻み。位置は線路に沿う距離、着弾点は街に固定。
-import { targets, trackAt, deckZ, choices } from './targets.js';
+import { targets, trackAt, deckZ, choices, lengthM } from './targets.js';
 import { beyondSign } from './overrun.js';
 export const DT=1/60;
-export const P={ v0:300/3.6,len:1200,natural:.30,force:1.85,capacity:4,warnT:.85,breakT:1.04 };
+export const P={ v0:300/3.6,len:lengthM,natural:.30,force:1,kick:.85,limit:1.3625,capacity:4,warnT:.85,breakT:1.04 };
 export function newGame(){
   return {s:0,v:P.v0,time:0,a:0,B:0,over:false,win:false,ev:[],
     wires:[],damage:{},dead:{},pull:{L:0,R:0},
@@ -10,10 +10,14 @@ export function newGame(){
 }
 export function fire(g,hit){
   if(!hit || g.over || g.dead[hit.id] || !targets[hit.id]) return null;
-  const side=targets[hit.id].lat<0?'L':'R';
+
   const p=trackAt(g.s);
+  const lat=(hit.x-p.x)*Math.cos(p.th)+(hit.z-p.z)*Math.sin(p.th);
+  const side=lat<0?'L':'R';
   const distance=Math.hypot(hit.x-p.x+deckZ*Math.sin(p.th),hit.y-5.4,hit.z-p.z-deckZ*Math.cos(p.th));
-  const wire={...hit,side,age:0,T:0,taut:0,flight:.054+distance/1250,stretch:0,serial:++g.stats.wires};
+  // 長い床・レールは刺した周辺だけが欠ける。別の区間には傷を伝えない。
+  const key=targets[hit.id].fixed?[hit.id,Math.floor(hit.x/4),Math.floor(hit.y/4),Math.floor(hit.z/4)].join('/') : String(hit.id);
+  const wire={...hit,key,side,age:0,T:0,taut:0,flight:Math.max(.08,Math.min(.2,distance/3200)),stretch:0,serial:++g.stats.wires};
   if(g.wires.length>=P.capacity) g.ev.push({k:'release',wire:g.wires.shift()});
   g.wires.push(wire);
   return wire;
@@ -32,46 +36,58 @@ export function step(g){
   if(g.over) return;
   g.time+=DT;
   const p=trackAt(g.s), sn=Math.sin(p.th),cs=Math.cos(p.th);
+  // 伸びと損傷の時計を従来の1/2.5に。停止寸前はリールを空転させる。
+  const wearStep=DT/2.5*Math.min(1,g.v/3);
   const load={};
   for(const w of g.wires){
     w.age+=DT;
     if(w.age<w.flight) continue;
     if(w.age-DT<w.flight) g.ev.push({k:'connect',wire:w});
     const dx=w.x-p.x,dz=w.z-p.z;
-    // 通過まではリールがたるみを取るだけ。デッキより後ろに出てから制動する。
+    // 巻き取り中も制動する。線路と平行な索ほどリールの効率が上がる。
     const back=dz*cs-dx*sn-deckZ;
-    if(back<=0)continue;
     if(!w.taut)g.ev.push({k:'taut',wire:w});
     w.taut+=DT;
-    w.cos=back/Math.hypot(back,dx*cs+dz*sn,w.y-5.4);
-    w.stretch+=(g.v*w.cos+26)*DT;
-    w.T=Math.min(1,w.taut*4)*(.42+w.stretch/217);
+    w.cos=.96+.04*Math.abs(back)/Math.max(1,Math.hypot(back,dx*cs+dz*sn,w.y-5.4));
+    w.stretch+=(g.v+26)*wearStep;
+    w.T=Math.min(1,w.taut*1.6)*(.42+w.stretch/217);
     g.stats.maxT=Math.max(g.stats.maxT,w.T);
-    if(w.T<=P.breakT) load[w.id]=(load[w.id]||0)+w.T;
+    if(w.T<=P.breakT) load[w.key]=(load[w.key]||0)+w.T;
   }
   // 同じ構造物に集中した張力で損傷が加速。破壊はその物に刺さった全索に同時に伝える。
-  for(const id in load){
-    g.damage[id]=(g.damage[id]||0)+load[id]**2*DT;
-    if(g.damage[id]>=targets[id].hp){
-      g.dead[id]=true;
+  for(const key in load){
+    const wire=g.wires.find(w=>w.key===key),a=targets[wire.id];
+    const wear=g.damage[key]=(g.damage[key]||0)+load[key]**2*wearStep;
+    if(wear>=a.hp){
+      if(a.fixed)delete g.damage[key];
+      else g.dead[a.id]=true;
+      for(const w of g.wires)if(w.key===wire.key)w.lost=true;
       g.stats.falls++;
-      g.ev.push({k:'collapse',wire:g.wires.find(w=>w.id===+id)});
+      g.ev.push({k:'collapse',wire});
     }
   }
   const pull=g.pull;
   pull.L=pull.R=0;
   for(let i=g.wires.length-1;i>=0;i--){
     const w=g.wires[i];
-    if(g.dead[w.id] || w.T>P.breakT){
-      const broken=!g.dead[w.id];
+    if(!w.warned && (w.T>=P.warnT || g.damage[w.key]>=.38*targets[w.id].hp)){
+      w.warned=true;
+      g.ev.push({k:'creak',wire:w});
+    }
+    if(w.lost || w.T>P.breakT){
+      const broken=!w.lost;
       if(broken) g.stats.breaks++;
       g.ev.push({k:broken?'broken':'release',wire:w});
       g.wires.splice(i,1);
-    } else if(w.T) pull[w.side]+=w.T*w.cos;
+    } else if(w.T){
+      // 最初の食いつきから持続制動へ。限界に近づくとクラッチが滑る。
+      const grip=Math.min(.8,w.T*1.55,1.52-w.T);
+      pull[w.side]+=(grip+P.kick*Math.exp(-w.taut/.35))*w.cos;
+    }
   }
   g.B+=(Math.tanh((pull.R-pull.L)*.8)-g.B)*DT*6;
   g.stats.maxB=Math.max(g.stats.maxB,Math.abs(g.B));
-  g.a=P.natural+P.force*(pull.L+pull.R);
+  g.a=P.natural+P.limit*Math.tanh(P.force*(pull.L+pull.R)/P.limit);
   const next=Math.max(0,g.v-g.a*DT);
   g.s+=(g.v+next)*.5*Math.min(DT,g.v/g.a);
   g.v=next;

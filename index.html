@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>LAST BRAKE｜時速300kmの暴走列車をワイヤーで止める3Dアクション</title>
-<meta name="description" content="時速300kmの暴走列車の先頭に立ち、前から近づく建物や鉄脚をタップ。両手から鋼のワイヤーを撃ち、終端までの1200mで列車を止めよう。">
+<meta name="description" content="時速300kmの暴走列車の先頭に立ち、壁や窓、線路など街の好きな場所をタップ。両手から鋼のワイヤーを撃ち、終端までの2200mで列車を止めよう。">
 <meta property="og:type" content="website">
 <meta property="og:title" content="LAST BRAKE｜時速300kmの暴走列車をワイヤーで止める">
-<meta property="og:description" content="鉄脚を狙ってワイヤーを撃ち、終端までに止めろ。">
+<meta property="og:description" content="街のあちこちにワイヤーを撃ち、終端までに止めろ。">
 <meta property="og:image" content="https://tom3games.com/play/last-brake/og.png">
 <meta property="og:url" content="https://tom3games.com/play/last-brake/">
 <meta name="twitter:card" content="summary_large_image">
@@ -87,7 +87,16 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #pad{position:fixed;inset:0;z-index:9;touch-action:none}
 #hud.intro .spd,#hud.intro .track{display:none}
 
+#hud.stopped .track{display:none}
+#hud.stopped .spd{top:auto;bottom:0;padding:28px 0 calc(var(--bot) + 14px);background:linear-gradient(transparent,#070b12de)}
+#hud.stopped .dist{font-size:21px;color:var(--amber)}
+@media(max-height:700px){#how li{font-size:15px;line-height:1.45;padding:7px 0}#how .nav{margin-top:8px}}
+
 /* 結果 */
+@keyframes reveal{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:none}}
+#result .verdict,#result .nb,#result .main,#result tr,#result .why{animation:reveal .25s ease-out both}
+#result .main,#result .nb{animation-delay:.2s}
+#result .why{animation-delay:2s}
 #result{z-index:22;background:linear-gradient(rgba(6,7,10,.35),rgba(6,7,10,.9) 38%);padding:calc(env(safe-area-inset-top) + 14px) 18px calc(var(--bot) + 10px);justify-content:flex-start}
 #result .rep{border-top:2px solid var(--amber);padding-top:10px;flex:none}
 #result .hd{display:flex;justify-content:space-between;font-size:10px;letter-spacing:.24em;color:rgba(238,242,246,.7);font-weight:700}
@@ -151,7 +160,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 
 <div id="hud" class="scr" hidden>
   <div class="spd"><span class="v num" id="hSpd">300</span><span class="u">KM/H</span>
-    <div class="dist num" id="hDist">1200 m</div></div>
+    <div class="dist num" id="hDist">2200 m</div></div>
   <div class="track"><i id="hProg"></i><b></b></div>
   <div id="tut" hidden><span id="finger"></span><span id="hint"></span></div>
   <div id="warnflash"></div>
@@ -202,15 +211,18 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
   "imports": {
     "three": "./vendor/three.module.min.js",
     "three/addons/": "./vendor/addons/",
-    "./js/core.js": "./js/core.js?v=4",
-    "./js/targets.js": "./js/targets.js?v=4",
-    "./js/world.js": "./js/world.js?v=4",
-    "./js/hero.js": "./js/hero.js?v=4"
+    "./js/core.js": "./js/core.js?v=5",
+    "./js/targets.js": "./js/targets.js?v=5",
+    "./js/world.js": "./js/world.js?v=5",
+    "./js/overrun.js": "./js/overrun.js?v=5",
+    "./js/fx.js": "./js/fx.js?v=5",
+    "./js/surfaces.js": "./js/surfaces.js?v=5",
+    "./js/hero.js": "./js/hero.js?v=5"
   }
 }</script>
-<script src="data.js?v=4"></script>
+<script src="data.js?v=5"></script>
 <script src="sfx.js?v=2"></script>
-<script type="module" src="js/main.js?v=4"></script>
+<script type="module" src="js/main.js?v=5"></script>
 <script src="support.js?v=1" data-ja="缶コーヒー" data-en="a coffee" data-ko="커피"></script>
 </body>
 </html>

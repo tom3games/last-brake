@@ -24,9 +24,9 @@ for (const s of steps) {
   if (s === 'intro1') { await p.evaluate(() => { lb.skipHow(); lb.start() }); await p.waitForTimeout(700); await p.screenshot({ path: `${out}/intro1.png` }) }
   if (s === 'intro2') { await p.waitForTimeout(900); await p.screenshot({ path: `${out}/intro2.png` }) }
   if (s === 'intro3') { await p.waitForTimeout(1500); await p.screenshot({ path: `${out}/intro3.png` }) }
-  if (s === 'play') { await p.waitForFunction(() => lb.mode === 'play', null, { timeout: 10000 }); await p.waitForTimeout(2500); await p.screenshot({ path: `${out}/play.png` }) }
+  if (s === 'play') { await p.waitForFunction(() => lb.mode === 'play', null, { timeout: 30000 }); await p.waitForTimeout(2500); await p.screenshot({ path: `${out}/play.png` }) }
   if (s === 'play2') { await p.waitForTimeout(6000); await p.screenshot({ path: `${out}/play2.png` }) }
-  if (s === 'end') { await p.waitForFunction(() => lb.mode === 'end', null, { timeout: 60000 }); await p.waitForTimeout(1800); await p.screenshot({ path: `${out}/endcam.png` }); await p.waitForFunction(() => lb.mode === 'result', null, { timeout: 60000 }); await p.waitForTimeout(500); await p.screenshot({ path: `${out}/result.png` }) }
+  if (s === 'end') { await p.waitForFunction(() => lb.mode === 'end', null, { timeout: 400000 }); await p.waitForTimeout(1800); await p.screenshot({ path: `${out}/endcam.png` }); await p.waitForFunction(() => lb.mode === 'result', null, { timeout: 60000 }); await p.waitForTimeout(500); await p.screenshot({ path: `${out}/result.png` }) }
 }
 const info = await p.evaluate(() => ({ mode: lb.mode, s: lb.g.s, v: lb.g.v, hero: lb.heroOk(), perf: lb.perf, stats:lb.g.stats }))
 console.log(JSON.stringify(info))

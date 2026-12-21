@@ -4,9 +4,9 @@ import { spawn } from 'node:child_process'
 import { readFileSync, mkdirSync, existsSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { newGame, step, fire, P, DT } from './js/core.js'
-import { choices, targets, screenRay, trackAt, view, range, deckZ } from './js/targets.js'
+import { choices, targets, screenRay, trackAt, view, range, deckZ, pick } from './js/targets.js'
 import { HEIGHT } from './js/overrun.js'
-import { run, checkOverrun } from './sim.mjs'
+import { world, run, checkOverrun } from './sim.mjs'
 import * as THREE from './vendor/three.module.min.js'
 
 const port=+(process.env.VPORT||5790)
@@ -19,10 +19,10 @@ assert(beyond[0]<1&&beyond.at(-1)>270)
 ok('突き破り→4両落下→着地→結果、残速5段階と進んだ距離')
 const g=newGame()
 // 各鉄脚への照準点を他の建物に遮られず連続タップできる時間を測る。
-// 開始時点で既に射程内のものは除き、最初の一手は別に確認する。
+// 開始時点で既にbotの照準範囲内のものは除き、最初の一手は別に確認する。
 for(const [width,height] of [[360,640],[390,844],[430,932]]){
   const probe=newGame(),aspect=width/height
-  const visible=new Map(targets.filter(a=>a.kind==='steel'&&a.d>range)
+  const visible=new Map(targets.filter(a=>a.kind==='steel'&&a.d>165)
     .map(a=>[a,{last:-2,streak:0,best:0}]))
   const first=choices(probe,false,aspect).find(o=>o.depth>=80)
   assert(first)
@@ -45,20 +45,23 @@ const hit=choices(g).find(o=>o.depth>=80).hit
 const wire=fire(g,hit)
 assert(wire)
 assert(hit.z<0)
-let caught=0,loaded=0
+let caught=0,loaded=0,warned=0
+assert(P.len>=1800&&P.len<=2400)
 while(g.s<=deckZ-hit.z){
   step(g)
   if(g.ev.some(e=>e.k==='connect'))caught++
-  assert(wire.T===0&&g.a===P.natural&&!g.damage[hit.id])
-}
-for(let i=0;i<18;i++){
-  step(g)
   if(g.ev.some(e=>e.k==='taut'))loaded++
+  if(wire.age<wire.flight)assert(wire.T===0&&g.a===P.natural&&!g.damage[hit.id])
+  else assert(wire.T>0&&g.a>P.natural&&g.pull[wire.side]>0)
 }
-assert(caught===1&&loaded===1&&wire.T>0&&g.a>P.natural&&g.pull[wire.side]>0)
-ok('前方で着弾、通過前は無荷重、通過後だけ制動')
+assert(caught===1&&loaded===1)
+ok('手前を通過する前から着弾で制動')
 assert.deepEqual([wire.x,wire.y,wire.z],[hit.x,hit.y,hit.z])
-while(g.wires.length&&!g.over)step(g)
+while(g.wires.length&&!g.over){
+  step(g)
+  if(g.ev.some(e=>e.k==='creak'))warned=wire.taut
+}
+assert(warned>0&&wire.taut-warned>.5&&wire.taut>2.6&&wire.taut<3.8)
 assert.equal(g.stats.breaks,1)
 assert(wire.T>P.breakT && g.ev.some(e=>e.k==='broken'))
 assert(!g.dead[wire.id])
@@ -69,59 +72,79 @@ tick(pile,150)
 assert(pile.dead[hit.id]&&pile.stats.falls===1&&!pile.wires.length)
 assert.equal(fire(pile,hit),null)
 ok('集中荷重、同時脱落、壊れた部材への再接続禁止')
-for(const kind of ['sign','signal','corner','tower']){
-  const test=newGame()
-  let h
-  for(let x=5;x<390&&!h;x+=8)for(let y=100;y<430;y+=8){
-    const q=screenRay(test,x/390,y/844)
-    if(q&&targets[q.id].kind===kind){h=q;break}
-  }
-  assert(h,kind)
-  fire(test,h);tick(test,180)
-  assert(test.dead[h.id]&&!test.wires.length,kind)
-  ok(kind+' の破損')
+// v4で時速300kmから1本を張った時の破損時間との比較。
+const samples=new Map()
+for(let y=.01;y<1;y+=.01)for(let x=.005;x<1;x+=.01){
+  const h=screenRay(newGame(),x,y)
+  if(h)samples.set(targets[h.id].kind,h)
 }
+for(const [kind,old] of Object.entries({sign:.3,signal:.6,corner:.4,tower:.43,roof:0,mast:0,fence:0})){
+  const test=newGame(),h=samples.get(kind)
+  assert(h,kind)
+  const w=fire(test,h)
+  let warning=0
+  while(test.wires.length&&!test.over){
+    step(test)
+    if(test.ev.some(e=>e.k==='creak'))warning=w.taut
+  }
+  assert(test.dead[h.id]&&test.stats.falls===1&&warning&&w.taut-warning>.15,kind)
+  if(old)assert(w.taut>=2*old&&w.taut<=3*old,kind)
+  ok(kind+' の予告と破損 '+w.taut.toFixed(2)+'秒')
+}
+for(const kind of ['ground','rail','parapet']){
+  const test=newGame(),h=samples.get(kind)
+  assert(h,kind)
+  fire(test,h);tick(test,20)
+  assert(test.a>P.natural)
+}
+assert.equal(screenRay(newGame(),.5,.01),null)
+assert.equal(fire(newGame(),null),null)
+const probe=newGame()
+probe.s=1200
+assert.equal(targets[screenRay(probe,.5,.01).id].kind,'vault')
+const pier=pick(newGame(),{x:5,y:-10,z:-4},{x:-1,y:0,z:0})
+assert.equal(targets[pier.id].kind,'pier')
+ok('空は無効、地面・線路・高架・トンネル・橋脚は有効')
 const many=newGame()
 for(let i=0;i<15;i++)fire(many,hit)
 assert.equal(many.wires.length,P.capacity)
 assert.equal(many.wires[0].serial,16-P.capacity)
 ok('同時本数の上限と再発射')
-for(const style of ['idle','mash','focus','weak','expert','human']){
+for(const style of ['idle','mash','focus','novice','weak','expert','human']){
   const wins=Array.from({length:100},(_,i)=>run(style,i+1)).filter(r=>r.win)
-  const [min,max]={idle:[0,0],mash:[0,10],focus:[0,10],weak:[0,15],expert:[90,100],human:[35,65]}[style]
+  const [min,max]={idle:[0,0],mash:[20,30],focus:[20,30],novice:[25,42],weak:[0,15],expert:[97,100],human:[63,77]}[style]
   assert(wins.length>=min&&wins.length<=max,style+' '+wins.length)
-  assert(wins.every(r=>r.vEnd===0&&r.left>0))
+  assert(wins.every(r=>r.vEnd===0&&r.left>0&&r.time>=40&&r.time<=60))
   ok(style+' '+wins.length+'/100')
 }
 // 別実装の Three.Raycaster と比較。カーブ中もカメラから最前面への距離と対象が合うか。
 const cam=new THREE.PerspectiveCamera(view.fov,390/844,.08,4000)
 cam.position.set(view.x,view.y,view.z);cam.lookAt(view.x,view.y-10*Math.tan(view.pitch),view.z-10)
 cam.updateMatrixWorld()
-const ray=new THREE.Raycaster(),box=new THREE.BoxGeometry(),mat=new THREE.MeshBasicMaterial()
+const ray=new THREE.Raycaster(),root=world.root
+for(const [id,parts] of world.parts.entries())for(const {mesh,i} of parts){
+  mesh.userData.anchorIds??=[]
+  mesh.userData.anchorIds[i]=id
+}
+const meshes=[]
+root.traverse(o=>{if(o.isMesh&&!o.material.transparent)meshes.push(o)})
 let rays=0
-for(const s of [0,754,900,1075,1199]){
-  const root=new THREE.Group(),p=trackAt(s)
+for(const s of [0,754,900,1075,1199,1625,2040,2185]){
+  const p=trackAt(s)
   root.rotation.y=p.th;root.position.set(-p.x,0,-p.z).applyQuaternion(root.quaternion)
-  for(const a of targets.filter(a=>Math.abs(a.d-s)<220)){
-    const group=new THREE.Group()
-    group.position.set(a.x,0,a.z);group.rotation.y=-trackAt(a.d).th;root.add(group)
-    for(const b of a.boxes){
-      const m=new THREE.Mesh(box,mat);m.scale.set(b.w,b.h,b.l);m.position.set(b.x,b.y,b.z)
-      m.userData.id=a.id;group.add(m)
-    }
-  }
   root.updateMatrixWorld(true)
-  for(let x=.035;x<1;x+=.089)for(let y=.02;y<.73;y+=.061){
+  for(let x=.035;x<1;x+=.089)for(let y=.02;y<1;y+=.061){
     ray.setFromCamera({x:2*x-1,y:1-2*y},cam)
     ray.far=range
-    const ref=ray.intersectObject(root,true)[0],q=screenRay({s,dead:{}},x,y)
-    assert.equal(q?.id,ref?.object.userData.id)
-    if(q)assert(root.worldToLocal(ref.point).distanceTo(q)<.0001)
+    const ref=ray.intersectObjects(meshes,false)[0],q=screenRay({s,dead:{}},x,y)
+    const id=ref?.object.userData.anchorIds[ref.instanceId??0]
+    assert.equal(q?.id,id,'s '+s+' u '+x+' v '+y+' '+targets[q?.id]?.kind+' vs '+targets[id]?.kind)
+    if(q)assert(root.worldToLocal(ref.point).distanceTo(q)<.002)
     rays++
   }
 }
 ok('Three.js と3D着弾点の一致 '+rays+' rays')
-for(const f of ['core','overrun','world','targets','hero','fx','main']){
+for(const f of ['core','overrun','surfaces','world','targets','hero','fx','main']){
   const src=readFileSync('js/'+f+'.js','utf8')
   assert(!/^(?:await\b|(?:const|let|var) .*?=\s*await\b)/m.test(src))
   for(const m of src.matchAll(/snd\/[\w.-]+\.mp3/g))assert(existsSync(m[0]),m[0])
@@ -191,9 +214,11 @@ async function result(p,win){
   await p.evaluate(()=>lb.dbg.pause(false))
   await p.waitForFunction(()=>lb.mode==='result')
   await fit(p,'result')
+  const delays=await p.locator('#rT tr').evaluateAll(rows=>rows.map(r=>parseFloat(getComputedStyle(r).animationDelay)))
+  assert(delays.every((d,i)=>Math.abs(d-.2*(i+2))<.001))
   assert.equal(await p.evaluate(()=>lb.g.win),win)
   const row=await p.locator('#rT tr').first().locator('td').allTextContents()
-  if(win)assert.equal(await p.evaluate(()=>lb.fall),null)
+  if(win)assert(await p.evaluate(()=>lb.fall===null&&lb.endTime>=3.6&&lb.endTime<3.71))
   else{
     const lang=await p.evaluate(()=>document.documentElement.lang)
     const distance=await p.evaluate(()=>lb.fall.distance)
@@ -214,15 +239,15 @@ async function inspect(browser){
   const w=await tapObject(p,'corner')
   assert(steel.z<0&&w.z<0)
   await advance(p,12)
-  assert(await p.evaluate(()=>lb.g.wires.length===2&&lb.g.wires.every(w=>!w.T)))
-  // 近づいていた距離により通過時刻は変わる。破損・破断まで順に進める。
+  assert(await p.evaluate(()=>lb.g.wires.length===2&&lb.g.wires.every(w=>w.T>0)))
+  // 破損・破断まで順に進める。
   for(let i=0;i<30&&!await p.evaluate(id=>lb.g.dead[id],w.id);i++)await advance(p,6)
   assert(await p.evaluate(id=>lb.g.dead[id]&&lb.fragments>0&&Snd.played.winch>0,w.id))
   for(let i=0;i<40&&!await p.evaluate(()=>lb.g.stats.breaks);i++)await advance(p,6)
   assert(await p.evaluate(()=>lb.g.stats.breaks===1&&lb.recoil>0&&Snd.played.snap>0))
   ok('タッチで着弾・初回ガイド・破損・破断と音')
-  await advance(p,1500)
-  assert(await p.evaluate(()=>lb.mode==='end'&&lb.fragments>0&&lb.g.s===1200&&lb.fall.phase==='break'&&Snd.played.metal>0))
+  await advance(p,2100)
+  assert(await p.evaluate(()=>lb.mode==='end'&&lb.fragments>0&&lb.g.s===lb.P.len&&lb.fall.phase==='break'&&Snd.played.metal>0))
   await p.screenshot({path:'shots/astra-stop.png'})
   await p.evaluate(()=>lb.dbg.pause(false))
   await p.waitForFunction(()=>lb.fall.phase==='fall'&&lb.carY[0]<0&&lb.carY[1]===0)
@@ -236,7 +261,7 @@ async function inspect(browser){
   await p.tap('#bAgain')
   await p.waitForFunction(()=>lb.mode==='play')
   assert(await p.evaluate(()=>!lb.fall&&lb.carY.every(y=>!y)&&!lb.g.stats.wires&&document.getElementById('tut').hidden))
-  await p.evaluate(()=>{lb.dbg.pause();lb.g.s=1199.9;lb.g.v=12})
+  await p.evaluate(()=>{lb.dbg.pause();lb.g.s=lb.P.len-.1;lb.g.v=12})
   await advance(p,1)
   assert(await p.evaluate(()=>lb.fall.phase==='break'))
   await result(p,false)
@@ -260,16 +285,25 @@ async function verify(){
       assert(await p.evaluate(()=>lb.g.wires.length>0))
       if(lang==='ja')await p.screenshot({path:'shots/astra-'+w+'.png'})
       await advance(p,6000)
-      assert(await p.evaluate(()=>lb.g.win&&lb.g.v===0&&lb.g.s<1200))
+      assert(await p.evaluate(()=>lb.g.win&&lb.g.v===0&&lb.g.s<lb.P.len))
+      assert(await p.evaluate(()=>lb.mode==='end'&&lb.g.wires.length>0&&document.getElementById('result').hidden))
+      if(lang==='ja'){
+        await p.evaluate(()=>lb.dbg.pause(false))
+        await p.waitForFunction(()=>lb.endTime>1)
+        await p.screenshot({path:'shots/kneel-'+w+'.png'})
+        await p.waitForFunction(()=>lb.endTime>2.35)
+        assert(await p.evaluate(()=>lb.mode==='end'&&Snd.played.breath>0))
+        await p.screenshot({path:'shots/gap-'+w+'.png'})
+      }
       await result(p,true)
-      assert(await p.evaluate(()=>!!localStorage.getItem('lb_wire_best')))
+      assert(await p.evaluate(()=>!!localStorage.getItem('lb_wire5_best')))
       await p.evaluate(()=>lb.dbg.bot(false))
       await p.tap('#bAgain')
       await p.evaluate(()=>lb.fastIntro())
       await p.waitForFunction(()=>lb.mode==='play')
       await p.evaluate(()=>lb.dbg.pause())
-      await advance(p,1000)
-      assert(await p.evaluate(()=>!lb.g.win&&lb.g.s===1200&&!lb.g.stats.wires))
+      await advance(p,2100)
+      assert(await p.evaluate(()=>!lb.g.win&&lb.g.s===lb.P.len&&!lb.g.stats.wires))
       await result(p,false)
       await p.context().close()
       ok(w+'x'+h+' '+lang+' 全画面・停止・共有')

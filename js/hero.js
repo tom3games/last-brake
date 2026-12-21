@@ -226,7 +226,7 @@ export function makeRig(H) {
     const up = rootDirWorld(0, 1, 0), fw = rootDirWorld(0, 0, -1), rt = rootDirWorld(1, 0, 0);
     // 骨盤: 沈む・左右へ逃げる・小刻みに震える
     const tremble = p.shake * 0.006;
-    const drop = 0.05 + p.crouch * 0.2 + p.kneel * 0.38;
+    const drop = 0.05 + p.crouch * 0.2 + p.kneel * 0.41;
     const pelvisDelta = new THREE.Vector3(p.shift * 0.09 + Math.sin(t * 47) * tremble, -drop + Math.sin(t * 2.1) * 0.004 * (1 - p.shake), 0.04 + p.crouch * 0.07 + Math.cos(t * 53) * tremble);
     const wd = pelvisDelta.clone().applyQuaternion(H.root.getWorldQuaternion(Q()));
     const pr = B.pelvis.parent;
@@ -245,14 +245,18 @@ export function makeRig(H) {
     // 肩: 引かれる側の鎖骨が外へ
     rotWorld(B.clavicle_l, _q.setFromAxisAngle(fw, -0.12 * p.pullL));
     rotWorld(B.clavicle_r, _q.setFromAxisAngle(fw, 0.12 * p.pullR));
+    // 停止後は両肩を一緒に持ち上げ、ゆっくり落とす。
+    const breath=p.relax*(.5+.5*Math.sin(t*5.3));
+    rotWorld(B.clavicle_l,_q.setFromAxisAngle(fw,breath*.25));
+    rotWorld(B.clavicle_r,_q.setFromAxisAngle(fw,-breath*.25));
     // 頭は進む向きを保つ（体が傾いても水平に近く）
     const headQ = H.root.getWorldQuaternion(Q()).multiply(restLocalQ.head);
-    const tiltQ = Q().setFromAxisAngle(rt, -0.12 - p.lean * 0.05 + p.kneel * 0.1 + Math.sin(t * 31) * p.shake * 0.01);
+    const tiltQ = Q().setFromAxisAngle(rt, -0.12 - p.lean * 0.05 + p.kneel * 0.1 - .34*p.relax + .07*breath + Math.sin(t * 31) * p.shake * 0.01);
     setWorldQuat(B.head, tiltQ.multiply(headQ));
     // 脚: 足首は床に固定・膝は前へ
     for (const [sd, foot] of [['l', footL], ['r', footR]]) {
       let tgt = foot.clone();
-      if (p.kneel > 0 && sd === 'r') tgt = foot.clone().add(new THREE.Vector3(0, 0.02, 0.34 * p.kneel));
+      if (p.kneel > 0 && sd === 'r') tgt = foot.clone().add(new THREE.Vector3(0, -0.05*p.kneel, 0.29 * p.kneel));
       const target = toWorld(tgt).add(up.clone().multiplyScalar(0.085));
       const pole = fw.clone().add(rt.clone().multiplyScalar(sd === 'l' ? -0.25 : 0.25));
       ik2(B['thigh_' + sd], B['calf_' + sd], B['foot_' + sd], target, pole);
@@ -270,7 +274,7 @@ export function makeRig(H) {
         sh.y-drop-.34+pull*.31+aim*.23,sh.z-.24-pull*.18+brace*.83);
       base.x += s * fling * 0.32; base.y += fling * 0.28; base.z += fling * 0.12;
       if (p.kneel > 0) { base.lerp(new THREE.Vector3(s * 0.16, pelvis0.y - 0.25, -0.3), p.kneel * 0.8); }
-      if (p.relax > 0) { base.lerp(new THREE.Vector3(sh.x + s * 0.06, pelvis0.y - 0.08, sh.z - 0.04), p.relax); }
+      if (p.relax > 0) { base.lerp(new THREE.Vector3(sh.x + s * 0.06, pelvis0.y - .46, sh.z - .35), p.relax); }
       base.x += Math.sin(t * (61 + s * 7)) * p.shake * 0.008 * (0.4 + pull); base.y += Math.cos(t * 57) * p.shake * 0.008 * (0.4 + pull);
       const target = toWorld(base);
       const pole = rootDirWorld(s * 0.6, -0.5, 0.8).normalize();

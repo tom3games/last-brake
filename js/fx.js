@@ -199,3 +199,44 @@ export function makeDebris(parent,small){
   }
   return {burst,update,reset(){for(const it of pieces)it.life=0;dust.step(2);}};
 }
+
+// 刺さった面に沿って中心から枝分かれするひび。外側の節から順に細くする。
+export function makeCracks(){
+  const verts=[],colors=[];
+  function segment(x,y,u,v,width){
+    const angle=Math.atan2(v-y,u-x);
+    for(const [scale,c] of [[1.7,0x100e15],[.6,0xffb767]]){
+      const a=Math.sin(angle)*width*scale,b=-Math.cos(angle)*width*scale;
+      const z=scale>1?0:.008;
+      verts.push(x+a,y+b,z,x-a,y-b,z,u-a,v-b,z,u-a,v-b,z,u+a,v+b,z,x+a,y+b,z);
+      const color=new THREE.Color(c);
+      for(let i=0;i<6;i++)colors.push(color.r,color.g,color.b);
+    }
+  }
+  const ends=Array.from({length:7},()=>[0,0]),stages=[0];
+  for(let j=1;j<=8;j++){
+    ends.forEach(([x,y],i)=>{
+      const a=i*6.283/7+.14*Math.sin(17*i+4*j),r=j*.125;
+      const u=r*Math.cos(a),v=r*Math.sin(a),w=.028-j*.0025;
+      segment(x,y,u,v,w);
+      if(j===4||j===6)segment(x,y,x+.23*Math.cos(a+.85),y+.23*Math.sin(a+.85),w*.65);
+      ends[i]=[u,v];
+    });
+    stages.push(verts.length/3);
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,toneMapped:false}));
+  mesh.visible=false;
+  const normal=new THREE.Vector3(),axis=new THREE.Vector3(0,0,1);
+  return {mesh,show(w,point,wear){
+    normal.fromArray(w.normal);
+    mesh.position.copy(point).addScaledVector(normal,.045);
+    mesh.quaternion.setFromUnitVectors(axis,normal);
+    mesh.rotateZ(w.serial*2.4);
+    mesh.scale.setScalar(1.9);
+    geometry.setDrawRange(0,stages[Math.min(8,1+Math.floor(Math.sqrt(wear)*8))]);
+    mesh.visible=true;
+  }};
+}

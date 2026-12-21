@@ -3,14 +3,20 @@ import {overrun, HEIGHT, EDGE, approaching} from './js/overrun.js';
 import {newGame, step, fire, record, DT, P, planShot} from './js/core.js';
 import {choices,project,screenRay} from './js/targets.js';
 import {pathToFileURL} from 'node:url';
+import {makeWorld} from './js/world.js';
+export const world=makeWorld(null,0);
 export function run(style,seed=1){
   let state=seed;
   const rand=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296);
   const g=newGame();
-  let next=0,plan=null;
+  let next=style==='novice'?30:0,plan=null;
   for(let i=0;i<18000 && !g.over;i++){
     if(style!=='idle' && i>=next){
-      if(style==='mash'||style==='focus'){
+      if(style==='novice'){
+        // 初手まで0.5秒。看板や路面を含む広い範囲に、およそ0.6秒おき。
+        fire(g,screenRay(g,rand(),.1+rand()*.75));
+        next=i+Math.round(36*(.7+.6*rand()));
+      } else if(style==='mash'||style==='focus'){
         fire(g,screenRay(g,rand(),style==='focus' ? .12+rand()*.35 : rand()));
         next=i+5+Math.floor(rand()*5);
       } else if(plan){
@@ -77,10 +83,10 @@ export function checkOverrun(){
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   console.log('突き破り→4両落下→着地→結果 / 看板の先(m)',checkOverrun().map(d=>d.toFixed(1)).join(' < '));
   const count=Number(process.argv[2]||100);
-  for(const style of ['idle','mash','focus','weak','expert','human']){
+  for(const style of ['idle','mash','focus','novice','weak','expert','human']){
     const results=Array.from({length:count},(_,i)=>run(style,1+i));
     const mean=(k,rows=results)=>rows.length?(rows.reduce((a,r)=>a+r[k],0)/rows.length).toFixed(1):'-';
     const wins=results.filter(r=>r.win),loss=results.filter(r=>!r.win);
-    console.log(style,wins.length+'/'+count,'残りm',mean('left',wins),'失敗km/h',mean('vEnd',loss),'刺/切/壊',mean('wires'),mean('breaks'),mean('falls'));
+    console.log(style,wins.length+'/'+count,'秒',mean('time'),'残りm',mean('left',wins),'失敗km/h',mean('vEnd',loss),'刺/切/壊',mean('wires'),mean('breaks'),mean('falls'));
   }
 }

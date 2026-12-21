@@ -1,4 +1,4 @@
-// 終端からの水平移動と落下。走行の成績（1200mでの速さ・時間）は固定したまま。
+// 終端からの水平移動と落下。走行の成績（終端での速さ・時間）は固定したまま。
 export const EDGE = 4, HEIGHT = 60, NOSE = -1.5, CAR = 25, GAP = 1.1;
 export const fronts = [NOSE, CAR+GAP, 2*(CAR+GAP), 3*(CAR+GAP)];
 export const SPAN = 28;
@@ -7,7 +7,7 @@ const gravity = 9.81, flight = Math.sqrt(2*HEIGHT/gravity);
 // 最大張力を全索で出し続けても止まれない時だけ、標識の先から接近を映す。
 export function approaching(g, p) {
   const left = p.len-g.s;
-  const maxBrake = p.natural+p.capacity*p.breakT*p.force;
+  const maxBrake = p.natural+p.limit;
   return left <= g.v*.52 && 2*maxBrake*left < g.v*g.v;
 }
 
