@@ -55,7 +55,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #how{z-index:21;background:rgba(7,8,12,.86);padding:calc(env(safe-area-inset-top) + 22px) 22px calc(var(--bot) + 18px);justify-content:flex-start}
 #how .pg{flex:none}
 #how h2{margin:4px 0 16px;font-size:12px;letter-spacing:.3em;color:var(--amber)}
-#how .fig{height:max(60px,min(30vh,210px,calc(100svh - 520px)));display:grid;place-items:center;margin-bottom:12px}
+#how .fig{height:max(60px,min(30vh,210px,calc(var(--vh,100svh) - 520px - env(safe-area-inset-top) - var(--inapp-bot,0px))));display:grid;place-items:center;margin-bottom:12px}
 #how .fig svg{height:100%;width:auto;max-width:100%}
 #how ol{list-style:none;margin:0;padding:0;min-height:150px}
 #how li{font-size:16px;line-height:1.55;padding:10px 0;border-top:1px solid rgba(238,242,246,.14)}
@@ -199,6 +199,9 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 
 <script>
 (function(){
+  // 本当に見えている高さ（iPhone の X の中では svh が実際より大きく返る）
+  function setVh(){var h=Math.min(innerHeight,(window.visualViewport&&visualViewport.height)||innerHeight);document.documentElement.style.setProperty('--vh',h+'px')}
+  setVh();addEventListener('resize',setVh);window.visualViewport&&visualViewport.addEventListener('resize',setVh);
   var opt={passive:false};
   ['gesturestart','gesturechange','gestureend'].forEach(function(n){document.addEventListener(n,function(e){e.preventDefault()},opt)});
   document.addEventListener('touchmove',function(e){if(e.touches&&e.touches.length>1)e.preventDefault()},opt);
