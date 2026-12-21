@@ -54,9 +54,9 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #how{z-index:21;background:rgba(7,8,12,.86);padding:calc(env(safe-area-inset-top) + 22px) 22px calc(var(--bot) + 18px);justify-content:flex-start}
 #how .pg{flex:none}
 #how h2{margin:4px 0 16px;font-size:12px;letter-spacing:.3em;color:var(--amber)}
-#how .fig{height:min(30vh,210px);display:grid;place-items:center;margin-bottom:12px}
+#how .fig{height:max(60px,min(30vh,210px,calc(100svh - 520px)));display:grid;place-items:center;margin-bottom:12px}
 #how .fig svg{height:100%;width:auto;max-width:100%}
-#how ol{list-style:none;margin:0;padding:0;min-height:176px}
+#how ol{list-style:none;margin:0;padding:0;min-height:150px}
 #how li{font-size:16px;line-height:1.55;padding:10px 0;border-top:1px solid rgba(238,242,246,.14)}
 #how .nav{display:flex;align-items:center;gap:14px;margin-top:16px}
 #how .pn{font-size:13px;color:rgba(238,242,246,.6);min-width:3em}
@@ -124,6 +124,9 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #result .btns{display:flex;gap:10px;margin-top:10px;flex:none}
 #result .btns .cta{height:54px}
 #resAd{flex:1;min-height:0}
+/* 結果の下に広告が入る分、背の低い画面では報告を詰める */
+@media (max-height:760px){#result .verdict{font-size:24px;margin-top:4px}#result .main .n{font-size:42px}#result td{padding:2px 0}#result table{font-size:12px}#result .why{margin-top:4px;font-size:12px;line-height:1.35}#result .btns .cta{height:48px}#result .btns .sq{height:48px;width:48px}}
+@media (max-height:600px){#result{padding-top:calc(env(safe-area-inset-top) + 8px)}#result .rep{padding-top:6px}#result .verdict{font-size:20px;margin-top:2px}#result .main{margin:0 0 2px}#result .main .n{font-size:34px}#result td{padding:1px 0}#result table{font-size:11px}#result .why{font-size:11px;margin-top:2px}#result .btns{margin-top:6px}#result .btns .cta{height:42px}#result .btns .sq{height:42px;width:42px}}
 </style>
 </head>
 <body>
@@ -189,8 +192,8 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
     <table id="rT"></table>
     <ul class="why" id="rWhy"></ul>
   </div>
-  <div class="btns"><button class="cta" id="bAgain">もう一回</button><button class="sq" id="bShare" aria-label="X"><svg width="20" height="20" viewBox="0 0 24 24"><path fill="#eef2f6" d="M18.2 2.3h3.4l-7.4 8.4 8.7 11.5h-6.8l-5.3-7-6.1 7H1.3l7.9-9L.8 2.3h7l4.8 6.4zm-1.2 17.9h1.9L7.1 4.2H5.1z"/></svg></button></div>
-  <div id="resAd" data-ad-anchor></div>
+  <div class="btns" data-ad-anchor><button class="cta" id="bAgain">もう一回</button><button class="sq" id="bShare" aria-label="X"><svg width="20" height="20" viewBox="0 0 24 24"><path fill="#eef2f6" d="M18.2 2.3h3.4l-7.4 8.4 8.7 11.5h-6.8l-5.3-7-6.1 7H1.3l7.9-9L.8 2.3h7l4.8 6.4zm-1.2 17.9h1.9L7.1 4.2H5.1z"/></svg></button></div>
+  <div id="resAd"></div>
 </div>
 
 <script>
