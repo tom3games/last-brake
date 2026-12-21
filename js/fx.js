@@ -147,14 +147,14 @@ export function makeDebris(parent,small){
     chips.visible=true;
     const i=next++%count, it=pieces[i];
     it.obj.position.copy(p);it.obj.scale.fromArray(size);it.obj.rotation.set(0,0,0);
-    it.v.fromArray(v);it.life=2.6;
+    it.v.fromArray(v);it.life=2.6;it.floor=0;
     it.spin.set(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(spin);
     chips.setColorAt(i,new THREE.Color(color));chips.instanceColor.needsUpdate=true;
     return it;
   }
   function burst(hit,a,energy=1){
     const p=new THREE.Vector3(hit.x,hit.y,hit.z);
-    const side=Math.sign(a.lat),crash=a.kind==='wall';
+    const side=Math.sign(a.lat),crash=a.kind==='stop'||a.kind==='ground';
     const tint=a.kind==='steel'?0x426174:0xc6b5a2;
     if(a.kind==='sign'){
       const board=piece(new THREE.Vector3(a.x,9,a.z),[8,5,.65],[-side*5,1,-6],0xb3372d);
@@ -168,9 +168,10 @@ export function makeDebris(parent,small){
     for(let i=0;i<(crash?42:17);i++){
       const r=Math.random(),scale=(crash ? .12 : .08)+r*r*(crash ? .9 : 1.5);
       const at=p.clone();at.x+=(Math.random()-.5)*(crash?6:2);at.y+=(Math.random()-.5)*4;
-      piece(at,[scale,scale*(.3+Math.random()),scale*.62],
+      const chip=piece(at,[scale,scale*(.3+Math.random()),scale*.62],
         [((Math.random()-.5)*15-side*5)*energy,Math.random()*10*energy,(Math.random()-.6)*18*energy],
         crash&&i%4===0?0xffb526:i%3?tint:0x273a46,12);
+      if(crash)chip.floor=a.kind==='ground'?hit.y-1:-Infinity;
     }
     dust.emit(p,new THREE.Vector3(-side*3,1,0),crash?10:5);
   }
@@ -186,8 +187,8 @@ export function makeDebris(parent,small){
         it.obj.position.addScaledVector(it.v,dt);
         const r=it.obj.rotation;
         r.x+=it.spin.x*dt;r.y+=it.spin.y*dt;r.z+=it.spin.z*dt;
-        if(it.obj.position.y<.2 && it.v.y<0 && it.life>1){
-          it.obj.position.y=.2;it.v.y*=-.31;it.spin.multiplyScalar(.65);
+        if(it.obj.position.y<it.floor+.2 && it.v.y<0 && it.life>1){
+          it.obj.position.y=it.floor+.2;it.v.y*=-.31;it.spin.multiplyScalar(.65);
         }
       }
       it.obj.updateMatrix();chips.setMatrixAt(i,it.obj.matrix);

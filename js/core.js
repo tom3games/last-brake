@@ -1,5 +1,6 @@
 // DOM なし。1/60 秒の固定刻み。位置は線路に沿う距離、着弾点は街に固定。
 import { targets, trackAt } from './targets.js';
+import { beyondSign } from './overrun.js';
 export const DT=1/60;
 export const P={ v0:300/3.6,len:1200,natural:.30,force:1.63,capacity:4,breakT:1.04 };
 export function newGame(){
@@ -64,6 +65,11 @@ export function step(g){
   g.v=next;
   if(g.s>=P.len || !g.v){
     g.win=g.s<P.len; g.over=true; g.s=Math.min(P.len,g.s);
+    if(!g.win){
+      for(const wire of g.wires) g.ev.push({k:'release',wire});
+      g.wires.length=0;
+      g.pull.L=g.pull.R=0;
+    }
     g.ev.push({k:g.win?'win':'fail'});
   }
 }
@@ -78,5 +84,6 @@ export function better(a,b){
   return a.breaks<b.breaks;
 }
 export function record(g){
-  return {win:g.win,left:P.len-g.s,vEnd:g.v*3.6,time:g.time,...g.stats};
+  const beyond=g.over&&!g.win ? beyondSign(g.v) : 0;
+  return {win:g.win,beyond,left:P.len-g.s,vEnd:g.v*3.6,time:g.time,...g.stats};
 }

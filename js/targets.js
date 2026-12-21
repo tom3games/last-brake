@@ -26,6 +26,7 @@ export function trackAt(d, out = {}) {
 // 一つの部材を構成する直方体。表示と当たり判定で同じ寸法・向きを使う。
 export const targets = [];
 function add(kind, d, lat, hp, boxes) {
+  if(d>1200)return;
   const p = trackAt(d), c = Math.cos(p.th), s = Math.sin(p.th);
   const a = { id: targets.length, kind, d, lat, hp, c, s, x: p.x+c*lat, z:p.z+s*lat, boxes: [] };
   for (const [mat,x,y,z,w,h,l] of boxes) {

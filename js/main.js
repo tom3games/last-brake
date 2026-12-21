@@ -1,6 +1,7 @@
 // LAST BRAKE 本体: 画面・入力・カメラ・音・流れ
 import * as THREE from 'three';
 import {newGame,step,fire,record,analyze,better,P,DT} from './core.js';
+import {approaching, overrun, NOSE, HEIGHT} from './overrun.js';
 import {pick, targets, choices, view} from './targets.js';
 import { makeWorld, makeSky, makeTrain, makeDeck, trackAt } from './world.js';
 import { loadHero, buildExo, makeRig, hairWind } from './hero.js';
@@ -85,7 +86,7 @@ worldG.matrixAutoUpdate = true;
 
 const trainG = new THREE.Group(); scene.add(trainG);
 const train = makeTrain(); trainG.add(train);
-const unitG = new THREE.Group(); unitG.position.set(0, 4.22, 1.8); trainG.add(unitG);  // 救助デッキ（傾く）
+const unitG = new THREE.Group(); unitG.position.set(0, 4.22, 1.8); train.userData.lead.add(unitG);  // 救助デッキ（傾く）
 const deck = makeDeck(); unitG.add(deck);
 
 const amberWire=new THREE.Color(0xffaf39), hotWire=new THREE.Color(0xff4620);
@@ -179,7 +180,9 @@ $('bShare').onclick = () => {
 
 function beginRun() {
   g = newGame();
-  W.reset();W.barrier.rotation.x=0;debris.reset();tails=[];ui.shake=ui.flash=ui.endT=0;
+  W.reset();W.barrier.update(0,0);W.collapse();ui.fall=null;
+  for(const car of train.userData.cars){car.position.y=0;car.rotation.x=0;}
+  debris.reset();tails=[];ui.shake=ui.flash=ui.endT=0;
   $('warnflash').style.boxShadow='none';
   ui.snapT={L:-9,R:-9};ui.nextShot=0;
   trainG.rotation.set(0,0,0);trainG.position.set(0,0,0);
@@ -238,13 +241,40 @@ function finishRun(win) {
   firstRun = false;
   if (win) { Snd.play('screech', { vol: 0.8, rate: 0.7 }); Snd.play('steam', { vol: 0.8, delay: 0.4 }); Snd.play('breath', { vol: 0.9, delay: 1.0 }); loopSet('bgm', 0.0001); loopSet('alarm', 0.0001); }
   else {
-    ui.impact=.34+.66*g.v/P.v0;ui.shake=1.8;
+    ui.fall=overrun(g.v,0);
+    $('hud').hidden=$('pad').hidden=true;
+    ui.shake=1.8;
+    if(tails.length)Snd.play('snap',{vol:.86});
     loopSet('bgm',.0001);Snd.play('metal',{vol:1,rate:.62});
     Snd.play('rubble',{vol:1,rate:.64});Snd.play('glass',{vol:.8,delay:.12});
-    const p=trackAt(P.len+1.5);
-    debris.burst({x:p.x,y:2.55,z:p.z},{lat:0,kind:'wall'},ui.impact);
-    sparks.emit(new THREE.Vector3(0,2,-1.4),new THREE.Vector3(0,4,2),120,14);
+    const p=trackAt(P.len-NOSE);
+    debris.burst({x:p.x,y:2.55,z:p.z},{lat:0,kind:'stop'},.55+.45*g.v/P.v0);
+    sparks.emit(new THREE.Vector3(0,2,-1.4),new THREE.Vector3(0,2,g.v*.46),140,18);
   }
+}
+
+function updateFall(){
+  const prev=ui.fall;
+  const f=ui.fall=overrun(g.v,ui.endT);
+  sVis=P.len+f.distance;
+  vVis=ui.endT<f.impact ? g.v : 0;
+  W.barrier.update(ui.endT,g.v);
+  W.collapse(f.spans);
+  f.cars.forEach(({down,pitch},i)=>{
+    const car=train.userData.cars[i];
+    car.position.y=-down;
+    car.rotation.x=pitch;
+    if(down>0 && !prev.cars[i].down)Snd.play('clank',{vol:.58-i*.1});
+  });
+  if(prev.phase==='fall' && f.phase==='impact'){
+    ui.shake=1.45;
+    Snd.play('rubble',{vol:1,rate:.76});
+    Snd.play('metal',{vol:.92,delay:.13});
+    const p=trackAt(sVis-NOSE);
+    debris.burst({x:p.x,y:1-HEIGHT,z:p.z},{lat:0,kind:'ground'},1.65);
+    sparks.emit(new THREE.Vector3(0,1-HEIGHT,1),new THREE.Vector3(0,5,2),145,22);
+  }
+  if(f.phase==='result')showResult();
 }
 
 function showResult() {
@@ -258,6 +288,7 @@ function showResult() {
   const R = t.rows, u = t.unitTimes;
   const rows = [];
   if (r.win) rows.push([R.time, r.time.toFixed(1) + t.unitSec]);
+  else rows.push([t.beyond,r.beyond.toFixed(1)+' m']);
   rows.push([R.wires, r.wires + u], [R.breaks, r.breaks + u], [R.falls, r.falls + u], [R.maxT, r.maxT.toFixed(2)], [R.maxB, Math.round(r.maxB * 100) + '%']);
   const b = ui.best;
   if (b) rows.push([R.best, b.win ? b.left.toFixed(1) + ' m' : b.vEnd.toFixed(0) + ' km/h']);
@@ -368,7 +399,7 @@ function wires(dt){
     if(recoil===null && hot>.2 && Math.random()<dt*18)
       sparks.emit(a,new THREE.Vector3(0,.5,2),3,1.4);
   }
-  if(exo && mode==='play'){
+  if(exo && (mode==='play'||ui.fall && ui.endT<.48)){
     for(const w of g.wires)draw(w,null);
     tails=tails.filter(t=>clock-t.at<.42);
     for(const t of tails) draw(t.w,(clock-t.at)/.42);
@@ -385,8 +416,9 @@ function wires(dt){
 function sounds(dt) {
   if (!Snd.ctx) return;
   const sp = vVis / P.v0;
-  loopSet('run', 0.06 + sp * 0.38, 0.55 + sp * 0.8);
-  loopSet('wind', 0.04 + sp * 0.3, 0.8 + sp * 0.4);
+  const air=ui.fall ? THREE.MathUtils.smoothstep(ui.endT,ui.fall.edgeTime,ui.fall.edgeTime+1.05) : 0;
+  loopSet('run', (1-air)*(.06+sp*.38), 0.55 + sp * 0.8);
+  loopSet('wind', ui.fall && ui.endT>=ui.fall.impact ? .035 : .04+sp*.3+air*.35, .8+sp*.4+air*.35);
   const playing = mode === 'play';
   for (const sd of ['L', 'R']) {
     const tension=Math.min(1,g.pull[sd]);
@@ -422,14 +454,17 @@ function cameraUpdate(dt) {
       const k=THREE.MathUtils.smootherstep(L-t,0,L>2?1.8:L);
       pos.lerp(new THREE.Vector3(.46,5.97,.43),k);look.lerp(new THREE.Vector3(0,5.64,1.85),k);fov-=24*k;
     }
+  }else if(ui.fall || (mode==='play' && approaching(g,P))){
+    // 一度だけ標識の前へ。通過したら先頭を追いながら上昇し、編成と地面を縦に収める。
+    snapCam=true;
+    const t=ui.endT,wide=THREE.MathUtils.smoothstep(t,.12,1.95);
+    const z=NOSE-(P.len-g.s),y=-(ui.fall?.cars[0].down||0);
+    const narrow=Math.max(1,.46/camera.aspect);
+    pos.set(4.8+wide*7.7,y+6.9+wide*21,z-(12+wide*3)*narrow);
+    look.set(0,y+3.3+wide*5,z+wide*17);
+    fov=71+wide*6;
   }else if(mode==='end'||mode==='result'){
-    const t=ui.endT;
-    if(ui.win){pos.set(2.65-Math.min(1,t*.29),5.85,-.15);look.set(0,5.3,1.95);fov=44;}
-    else{
-      snapCam=true;
-      pos.set(5.65,4.45+t*.34,3.7+Math.min(t,2)*1.35);
-      look.set(0,2.88,.1);fov=68;
-    }
+    pos.set(2.65-Math.min(1,ui.endT*.29),5.85,-.15);look.set(0,5.3,1.95);fov=44;
   }
   if (window.lb && lb.cam) { pos.fromArray(lb.cam.pos); look.fromArray(lb.cam.look); fov = lb.cam.fov || 40; snapCam = true; }
   // 速さの揺れ・衝撃
@@ -494,15 +529,8 @@ function frame(now) {
   } else if (mode === 'end') {
     ui.endT += dt;
     if (ui.win) { vVis = 0; if (exo && ui.endT < 2.5 && Math.random() < 0.5) steam.emit(exo.ports.l.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(-0.3, 0.6, 0.5)), steam.emit(exo.ports.r.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0.3, 0.6, 0.5)); }
-    else {
-      vVis=0;
-      const t=ui.endT,e=ui.impact;
-      const lift=Math.max(0,4.5*e*t-4.905*t*t);
-      W.barrier.rotation.x=-e*(.13+.08*Math.sin(t*10)*Math.exp(-t*2));
-      trainG.position.set(.38*lift,lift,.96*e*(1-Math.exp(-6*t)));
-      trainG.rotation.set(.12*lift,.085*e*Math.sin(t*4)*Math.exp(-t),-.19*lift);
-    }
-    if (ui.endT > (ui.win ? 3.6 : 2.55)) showResult();
+    else updateFall();
+    if(ui.win && ui.endT>3.6)showResult();
   } else if (mode === 'title' || mode === 'how') {
     sVis += P.v0 * dt * 0.55; vVis = P.v0 * 0.55;
     if (sVis > 500) sVis = -500;
@@ -514,18 +542,20 @@ function frame(now) {
   train.position.y = (Math.random() - 0.5) * 0.012 * sp;
   unitG.rotation.z = -(mode === 'play' ? g.B : 0) * 0.07;
   // 真上から見えない台車と車輪の描画を省く
-  train.userData.chassis.visible=mode!=='play';
-  if(train.userData.chassis.visible)for (const w of train.userData.wheels) w.rotation.x -= vVis * dt / 0.43;
+  const showGear=mode!=='play'||approaching(g,P);
+  for(const gear of train.userData.chassis)gear.visible=showGear;
+  if(showGear)for (const w of train.userData.wheels) w.rotation.x -= vVis * dt / 0.43;
   ui.fragments=debris.update(dt);
   hairU.wind.value = 0.3 + sp * 0.9;
 
+  if(ui.fall)unitG.updateWorldMatrix(true,false);
   heroPose(dt);
   trainG.updateMatrixWorld(true);
   cameraUpdate(dt);
   wires(dt);
   sparks.step(dt); steam.step(dt);
   rain.step(dt, vVis, camera);
-  rain.lines.position.copy(camera.position).setY(0); rain.lines.position.z = camera.position.z - 2;
+  rain.lines.position.copy(camera.position).setY(ui.fall?camera.position.y-6:0); rain.lines.position.z = camera.position.z - 2;
   if (mode === 'play' || mode === 'end') updateHud();
   cine();
   sounds(dt);
@@ -595,7 +625,7 @@ window.lb = {
   dbg: { bot(v) { autoPlay=!!v; }, pause(v = true) { paused = v; }, step(n = 1) { stepReq += n; } },
   start() { $('bStart').click(); },
   skipHow() { howShown = true; },
-  aim, targets, get lift(){return trainG.position.y;},get fragments(){return ui.fragments;}, get recoil(){return tails.length;},
+  aim, targets, get fall(){return ui.fall;},get carY(){return train.userData.cars.map(c=>c.position.y);},get fragments(){return ui.fragments;}, get recoil(){return tails.length;},
   get perf(){return {ms:frameMs,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,pr};},
   heroOk() { return !!rig; },
   forceEnd(win) { if (mode === 'play') { if (win) { g.v = 0; g.over = true; g.win = true; g.endTime = g.time; finishRun(true); } else { g.s = P.len; g.over = true; g.win = false; g.endTime = g.time; finishRun(false); } } },

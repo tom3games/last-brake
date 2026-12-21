@@ -5,7 +5,8 @@ import { readFileSync, mkdirSync, existsSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { newGame, step, fire, P } from './js/core.js'
 import { choices, targets, screenRay, trackAt, view } from './js/targets.js'
-import { run } from './sim.mjs'
+import { HEIGHT } from './js/overrun.js'
+import { run, checkOverrun } from './sim.mjs'
 import * as THREE from './vendor/three.module.min.js'
 
 const port=+(process.env.VPORT||5790)
@@ -13,6 +14,9 @@ const url='http://127.0.0.1:'+port+'/'
 let passed=0
 function ok(name){console.log('ok  '+name);passed++}
 const tick=(g,n)=>{for(let i=0;i<n;i++)step(g)}
+const beyond=checkOverrun()
+assert(beyond[0]<1&&beyond.at(-1)>270)
+ok('突き破り→4両落下→着地→結果、残速5段階と進んだ距離')
 const g=newGame()
 const hit=choices(g)[0].hit
 const wire=fire(g,hit)
@@ -83,7 +87,7 @@ for(const s of [0,754,900,1075,1199]){
   }
 }
 ok('Three.js と3D着弾点の一致 '+rays+' rays')
-for(const f of ['core','world','targets','hero','fx','main']){
+for(const f of ['core','overrun','world','targets','hero','fx','main']){
   const src=readFileSync('js/'+f+'.js','utf8')
   assert(!/^(?:await\b|(?:const|let|var) .*?=\s*await\b)/m.test(src))
   for(const m of src.matchAll(/snd\/[\w.-]+\.mp3/g))assert(existsSync(m[0]),m[0])
@@ -154,6 +158,14 @@ async function result(p,win){
   await p.waitForFunction(()=>lb.mode==='result')
   await fit(p,'result')
   assert.equal(await p.evaluate(()=>lb.g.win),win)
+  const row=await p.locator('#rT tr').first().locator('td').allTextContents()
+  if(win)assert.equal(await p.evaluate(()=>lb.fall),null)
+  else{
+    const lang=await p.evaluate(()=>document.documentElement.lang)
+    const distance=await p.evaluate(()=>lb.fall.distance)
+    assert.deepEqual(row,[{ja:'看板の先',en:'Past the sign',ko:'표지판을 지난 거리'}[lang],distance.toFixed(1)+' m'])
+    assert(await p.evaluate(h=>lb.fall.phase==='result'&&lb.carY.every(y=>y===-h),HEIGHT))
+  }
   assert.equal(await p.locator('#rWhy li').count(),win?0:1)
   assert(await p.evaluate(()=>window.__muteOk()))
   const share=await p.evaluate(()=>{let link;window.open=u=>{link=u};document.getElementById('bShare').click();return new URL(link).searchParams.get('text')})
@@ -174,15 +186,27 @@ async function inspect(browser){
   assert(await p.evaluate(()=>lb.g.stats.breaks===1&&lb.recoil>0&&Snd.played.snap>0))
   ok('タッチで着弾・初回ガイド・破損・破断と音')
   await advance(p,1500)
-  assert(await p.evaluate(()=>lb.mode==='end'&&lb.fragments>0&&lb.g.s===1200))
+  assert(await p.evaluate(()=>lb.mode==='end'&&lb.fragments>0&&lb.g.s===1200&&lb.fall.phase==='break'&&Snd.played.metal>0))
+  await p.screenshot({path:'shots/astra-stop.png'})
   await p.evaluate(()=>lb.dbg.pause(false))
-  await p.waitForFunction(()=>lb.lift>0)
-  await p.screenshot({path:'shots/astra-crash.png'})
+  await p.waitForFunction(()=>lb.fall.phase==='fall'&&lb.carY[0]<0&&lb.carY[1]===0)
+  await p.touchscreen.tap(195,420)
+  await p.waitForFunction(()=>lb.carY[3]<-1)
+  assert(await p.evaluate(()=>lb.mode==='end'&&document.getElementById('result').hidden&&!lb.g.wires.length))
+  await p.screenshot({path:'shots/astra-fall.png'})
+  await p.waitForFunction(()=>lb.fall.phase==='impact')
   await result(p,false)
+  const fast=await p.evaluate(()=>lb.fall.distance)
   await p.tap('#bAgain')
   await p.waitForFunction(()=>lb.mode==='play')
-  assert(await p.evaluate(()=>!lb.g.stats.wires&&document.getElementById('tut').hidden))
-  ok('壁への衝突・反動・結果理由・再挑戦')
+  assert(await p.evaluate(()=>!lb.fall&&lb.carY.every(y=>!y)&&!lb.g.stats.wires&&document.getElementById('tut').hidden))
+  await p.evaluate(()=>{lb.dbg.pause();lb.g.s=1199.9;lb.g.v=12})
+  await advance(p,1)
+  assert(await p.evaluate(()=>lb.fall.phase==='break'))
+  await result(p,false)
+  const slow=await p.evaluate(()=>lb.fall.distance)
+  assert(slow>4&&fast>slow)
+  ok('看板の破壊・順次落下・タップで飛ばない・着地後の結果・再挑戦・残速で変わる距離')
   await p.context().close()
 }
 async function verify(){
