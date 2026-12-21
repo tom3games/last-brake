@@ -1,0 +1,8 @@
+node_modules
+.DS_Store
+shots/
+art/prompts/
+art/_*
+art/*.blend*
+shots/
+node_modules
