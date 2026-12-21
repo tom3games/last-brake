@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {overrun, HEIGHT, EDGE, approaching} from './js/overrun.js';
-import {newGame, step, fire, record, DT, P} from './js/core.js';
+import {newGame, step, fire, record, DT, P, planShot} from './js/core.js';
 import {choices,project,screenRay} from './js/targets.js';
 import {pathToFileURL} from 'node:url';
 export function run(style,seed=1){
@@ -23,9 +23,9 @@ export function run(style,seed=1){
         next=i+1+Math.floor(rand()*6);
         plan=null;
       } else {
-        const options=choices(g,style==='weak');
-        plan=options.find(o=>!g.wires.some(w=>w.id===o.a.id))||options[0];
-        next=i+(!plan?5:style==='human'?30:style==='weak'?12:20);
+        const delay=style==='human'?30:style==='weak'?12:20;
+        plan=planShot(g,delay,style==='weak');
+        next=i+(!plan?5:delay);
       }
     }
     step(g);
@@ -38,9 +38,10 @@ export function checkOverrun(){
   const distances=[];
   for(const speed of [.2,5,12,40,79]){
     const g=newGame();
+    g.s=P.len-60;
+    fire(g,choices(g)[0].hit);
     g.v=speed;g.s=P.len-speed*DT*.5;
     assert(approaching(g,P));
-    fire(g,choices(g)[0].hit);
     step(g);
     assert(g.over&&!g.win&&g.s===P.len);
     assert.deepEqual(g.ev.map(e=>e.k),['release','fail']);

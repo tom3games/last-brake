@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { trackAt, targets } from "./targets.js";
+import { trackAt, targets, deckZ } from "./targets.js";
 import { P } from './core.js';
 import { CAR, GAP, NOSE, fronts, EDGE, HEIGHT, SPAN } from './overrun.js';
 export { trackAt };
@@ -405,9 +405,9 @@ export function makeTrain() {
   for (const s of [-1, 1]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 3.2), new THREE.MeshBasicMaterial({ color: 0xbfe6ff })); l.position.set(s * 1.48, 1.7, 4.4); l.rotation.y = s * -0.32; lead.add(l); }
   for (const side of [-1,1]) {
     const strut=new THREE.Mesh(new THREE.BoxGeometry(.14,1.56,2),trim);
-    strut.position.set(side*.82,3.4,1.85);lead.add(strut);
+    strut.position.set(side*.82,3.4,deckZ);lead.add(strut);
     const bar=new THREE.Mesh(new THREE.BoxGeometry(.09,.12,5.2),paint);
-    bar.rotation.x=-.28;bar.position.set(side*.88,3.38,4.9);lead.add(bar);
+    bar.rotation.x=-.35;bar.position.set(side*.88,3.07,deckZ-2.2);lead.add(bar);
   }
   train.userData={wheels,chassis,cars,lead};
   return train;

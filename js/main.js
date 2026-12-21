@@ -1,8 +1,8 @@
 // LAST BRAKE 本体: 画面・入力・カメラ・音・流れ
 import * as THREE from 'three';
-import {newGame,step,fire,record,analyze,better,P,DT} from './core.js';
+import {newGame,step,fire,record,analyze,better,P,DT,planShot} from './core.js';
 import {approaching, overrun, NOSE, HEIGHT} from './overrun.js';
-import {pick, targets, choices, view} from './targets.js';
+import {pick, targets, choices, view, deckZ, project, screenRay} from './targets.js';
 import { makeWorld, makeSky, makeTrain, makeDeck, trackAt } from './world.js';
 import { loadHero, buildExo, makeRig, hairWind } from './hero.js';
 import { makeWire, makeSparks, makeSteam, makeRain, makeDebris } from './fx.js';
@@ -73,7 +73,7 @@ const sky = makeSky(); scene.add(sky);
 }
 const hemi = new THREE.HemisphereLight(0xb2cfff, 0x584239, 1.4); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffb07a, 2.6);
-sun.position.set(-6, 10, 12); sun.target.position.set(0, 3, 2);
+sun.position.set(-6, 10, 12); sun.target.position.set(0, 4, deckZ);
 sun.castShadow = true; sun.shadow.mapSize.set(mobile ? 512 : 1024, mobile ? 512 : 1024);
 Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 40 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
@@ -86,7 +86,7 @@ worldG.matrixAutoUpdate = true;
 
 const trainG = new THREE.Group(); scene.add(trainG);
 const train = makeTrain(); trainG.add(train);
-const unitG = new THREE.Group(); unitG.position.set(0, 4.22, 1.8); train.userData.lead.add(unitG);  // 救助デッキ（傾く）
+const unitG = new THREE.Group(); unitG.position.set(0, 4.22, deckZ); train.userData.lead.add(unitG);  // 救助デッキ（傾く）
 const deck = makeDeck(); unitG.add(deck);
 
 const amberWire=new THREE.Color(0xffaf39), hotWire=new THREE.Color(0xff4620);
@@ -134,7 +134,7 @@ function shoot(hit){
   const wire=fire(g,hit);
   if(!wire) return;
   Snd.play('latch',{vol:.5,rate:1.27});
-  if(exo) sparks.emit(port(wire),new THREE.Vector3(0,.4,2),9,1.8);
+  if(exo) sparks.emit(port(wire),new THREE.Vector3(0,.4,-2),9,1.8);
   onEvents(g.ev);g.ev.length=0;
 }
 pad.addEventListener('pointerdown',e=>{
@@ -150,10 +150,29 @@ function show(id) { for (const k of ['title', 'how', 'hud', 'result']) $(k).hidd
 $('bStart').onclick = () => { Snd.init(); applyMute(); startLoops(); if (!howShown) openHow(); else beginRun(); };
 $('bHow').onclick = () => { Snd.init(); openHow(true); };
 let howPage = 0, howOnly = false;
+// 消失点とデッキを共通にして、通過の前後で索の向きと色を変える。
+const rails='<path d="M48 145 96 35M152 145 104 35" stroke="#8594a4"/><path d="M87 24 100 11 113 24M100 12v45" stroke="#ffb547"/>';
+const pilot=`
+  <path d="M42 146 83 90Q100 66 117 90L158 146" fill="#24323f"/>
+  <circle cx="100" cy="93" r="10" fill="#151923"/>
+  <path d="M85 138v-30q15-9 30 0v30zM85 111 66 105 57 94M115 111 134 105 143 94" fill="#151923"/>
+  <path d="M52 88 62 100M148 88 138 100" stroke="#ffb547" stroke-width="8"/>`;
 const FIG=[
-  '<path d="M8 120V28h47v92m90 0V12h46v108M21 43h22m-22 14h22m114-27h22m-22 14h22"/><circle cx="101" cy="89" r="9"/><path d="M93 125v-22h16v22M77 91l15 14m17 0 15-14M77 91 32 66m92 25 42-37"/><circle cx="32" cy="66" r="17" fill="#ffb54755" stroke="#ffb547"/>',
+  rails+pilot+`
+    <path d="M10 16h49v10H10zM19 26v59h31V26M151 35h39v9h-39zM159 44v37h23V44" fill="#386578"/>
+    <path d="M16 48h37m103 11h29" stroke="#ffb547" stroke-width="7"/>
+    <path d="M57 94Q34 89 34 48M143 94Q165 90 170 59" stroke="#69e1ff"/>
+    <circle cx="34" cy="48" r="17" fill="#ffb54755" stroke="#ffb547"/>`,
   '<path d="M14 19h69v13H14zM30 32v96h37V32M26 59h45v13H26zM26 96h45v13H26z" fill="#386578"/><path d="M27 68h43m-43 37h43" stroke="#ffb547" stroke-width="6"/><path d="M155 127V85l-6-8 8-8-4-8V39m-27 9 60 24-13 31-60-24z" stroke="#ff7252"/>',
-  '<path d="M9 44 81 82l-4-18 15 11m21 7 15 8-5-17 66 32" stroke="#ff7050"/><path d="m93 48 10 13 3-20m-5 59 9 13 3-20M12 131h176"/><path d="M33 116V26h36v26m0 46v18M153 69V16h33v70" stroke="#ffb547"/>'
+  rails+pilot+`
+    <path d="M57 94 2 141" stroke="#ff5334" stroke-width="5"/>
+    <path d="M143 94 198 141" stroke="#ffb547" stroke-width="5"/>
+    <path d="M79 128h9" stroke="#ff5334" stroke-width="10"/>
+    <path d="M90 128h9m2 0h9" stroke="#ffb547" stroke-width="10"/>
+    <path d="M143 94Q174 75 177 37" stroke="#69e1ff"/>
+    <path d="M112 128h9" stroke="#69e1ff" stroke-width="10"/>
+    <path d="M159 14h36v8h-36zM165 22v40h24V22" fill="#386578"/>
+    <path d="M162 37h30" stroke="#ffb547" stroke-width="6"/>`
 ].map(body=>'<svg viewBox="0 0 200 150" fill="none" stroke="#e8f3fc" stroke-width="3" stroke-linejoin="round">'+body+'</svg>');
 function showHowPage(i) {
   const t = T(); howPage = i;
@@ -184,11 +203,11 @@ function beginRun() {
   for(const car of train.userData.cars){car.position.y=0;car.rotation.x=0;}
   debris.reset();tails=[];ui.shake=ui.flash=ui.endT=0;
   $('warnflash').style.boxShadow='none';
-  ui.snapT={L:-9,R:-9};ui.nextShot=0;
+  ui.snapT={L:-9,R:-9};ui.nextShot=0;ui.plan=null;ui.example=null;
   trainG.rotation.set(0,0,0);trainG.position.set(0,0,0);
   $('tut').hidden=true;
   ui.tutorial=firstRun;
-  try{if(localStorage.getItem('lb_wire_tut'))ui.tutorial=false;}catch(e){}
+  try{if(localStorage.getItem('lb_forward_tut'))ui.tutorial=false;}catch(e){}
   ui.introLen = firstRun ? 4.6 : 1.2; ui.introT = 0;
   sVis = -ui.introLen * P.v0; vVis = P.v0;
   mode = 'intro'; show('hud');
@@ -208,6 +227,13 @@ function onEvents(evs){
       Snd.play('clank',{vol:.52});ui.shake+=.11;
       sparks.emit(endPoint(w),new THREE.Vector3(0,1,g.v),18,6);
     }
+    if(e.k==='taut'){
+      // 録音の最初の巻き上げだけを使い、次の索と音が重ならないようにする。
+      const winch=Snd.play('winch',{vol:.45,rate:1.12});
+      winch?.stop(Snd.now()+.5);
+      if(exo)sparks.emit(port(w),new THREE.Vector3(0,.4,2.4),10,1.4);
+      ui.shake+=.16;
+    }
     if(e.k==='collapse'){
       const a=targets[w.id];
       W.breakPart(w.id);debris.burst(w,a);
@@ -216,7 +242,7 @@ function onEvents(evs){
       ui.shake+=.46;
     }
     if(e.k==='broken'||e.k==='release'){
-      ui.snapT[w.side]=clock;
+      if(w.T)ui.snapT[w.side]=clock;
       tails.push({w,at:clock});if(tails.length>5)tails.shift();
       if(e.k==='broken'){
         Snd.play('snap',{vol:1});Snd.play('rel',{vol:.55,rate:.78});
@@ -315,7 +341,7 @@ function updateHud(){
   el.hidden=!(ui.tutorial && mode==='play' && g.time<3.5);
   if(el.hidden)return;
   const list=choices(g,false,camera.aspect);
-  const target=list.find(t=>t.a.id===ui.example && t.depth<108)||list[0];
+  const target=list.find(t=>t.a.id===ui.example)||list.find(t=>t.depth>=80)||list[0];
   if(target)ui.example=target.a.id;
   const hand=$('finger');
   hand.hidden=!target;
@@ -348,22 +374,25 @@ function heroPose(dt) {
   const p = rig.st;
   const effL=Math.min(1,g.pull.L),effR=Math.min(1,g.pull.R);
   let TL=0,TR=0;
+  p.aiml=p.aimr=0;
   for(const w of g.wires){
-    const reach=w.age<.23?1:Math.min(1,.48+w.T*.65);
+    const reach=w.age<.23?1:Math.min(1,.67+w.T*.4);
     if(w.side==='L')TL=Math.max(TL,reach);else TR=Math.max(TR,reach);
-    p['aim'+w.side.toLowerCase()]=THREE.MathUtils.clamp((w.y-6)/9,-.6,1);
+    if(!w.taut)p['aim'+w.side.toLowerCase()]=THREE.MathUtils.clamp((w.y-6)/12,-.5,.7);
   }
-  const strain = Math.max(TL, TR);
+  const strain = Math.max(effL,effR);
   const lerp = (a, b, k) => a + (b - a) * Math.min(1, k * dt);
   const ending = mode === 'end' || mode === 'result';
   const relax = ending && ui.win ? Math.min(1, ui.endT / 1.4) : 0;
   p.crouch = lerp(p.crouch, ending ? 0.15 * (1 - relax) + 0.25 * relax : 0.3 + (effL + effR) * 0.45, 6);
-  p.lean = lerp(p.lean, ending ? 0.45 * relax : 0.25 + strain * 0.35, 5);
+  p.lean = lerp(p.lean, ending ? 0.45 * relax : 0.3 - strain * 1.05, 5);
+  p.braceL=lerp(p.braceL||0,ending?0:effL,12);
+  p.braceR=lerp(p.braceR||0,ending?0:effR,12);
   p.pullL = lerp(p.pullL || 0, ending ? 0 : TL, 10);
   p.pullR = lerp(p.pullR || 0, ending ? 0 : TR, 10);
   p.shift = lerp(p.shift, -g.B * 1.0 + (TR - TL) * 0.3, 6);
   p.roll = lerp(p.roll, g.B * 1.0, 6);
-  p.twist = lerp(p.twist, (TR - TL) * 0.8, 6);
+  p.twist = lerp(p.twist, (effL - effR) * 1.15, 6);
   p.shake = lerp(p.shake, mode === 'play' ? Math.max(0, strain - 0.75) * 2.4 + (g.v / P.v0) * 0.2 : 0, 8);
   p.kneel=lerp(p.kneel,ending&&!ui.win?1:0,9);
   p.breath = ending ? 3 * relax : 1;
@@ -382,21 +411,21 @@ function wires(dt){
     const a=port(w),b=endPoint(w);
     const launch=Math.min(1,w.age/w.flight);
     const reach=recoil===null?launch:.42*(1-recoil)**2;
-    const hot=Math.max(0,(w.T-.8)*4);
+    const hot=THREE.MathUtils.smoothstep(w.T,.78,.92);
     if(recoil===null && w.T){
       const wear=(g.damage[w.id]||0)/targets[w.id].hp;
       W.stress(w.id,Math.floor(4*wear));
       if(wear>.55 && Math.random()<dt*14)sparks.emit(b,new THREE.Vector3(0,0,g.v),6,4);
     }
-    col.set(0x7eb2ba).lerp(amberWire,Math.min(1,w.T*.86));
+    col.set(0x69e1ff).lerp(amberWire,Math.min(1,w.T*2.5));
     if(hot>0)col.lerp(hotWire,hot);
-    line.update(a,b,{reach,sag:recoil===null ? .14+(1-w.T)*.45:.03,
+    line.update(a,b,{reach,sag:recoil===null ? .04+1.15*(1-Math.min(1,w.T*2)):.03,
       amp:.012+hot*.045,t:clock+w.serial,width:.026,glowA:.92,color:col,
       whip:recoil===null?0:1.4*(1-recoil)},camera.position);
     tip.visible=recoil===null;
     tip.position.lerpVectors(a,b,reach);
     tip.scale.setScalar(Math.max(.15,tip.position.distanceTo(camera.position)*.019));
-    if(recoil===null && hot>.2 && Math.random()<dt*18)
+    if(recoil===null && w.T>.35 && Math.random()<dt*(4*w.T+hot*14))
       sparks.emit(a,new THREE.Vector3(0,.5,2),3,1.4);
   }
   if(exo && (mode==='play'||ui.fall && ui.endT<.48)){
@@ -406,6 +435,10 @@ function wires(dt){
   }
   for(;index<pool.length;index++){pool[index].line.grp.visible=false;pool[index].tip.visible=false;}
   if(!exo)return;
+  exo.lamps?.forEach((lamp,i)=>{
+    const w=mode==='play'&&g.wires[i];
+    lamp.material.color.set(!w?0x222934:w.T>P.warnT?0xff3214:w.taut?0xffaf24:0x50dcff);
+  });
   for(const side of ['L','R']){
     const k=side.toLowerCase(),load=Math.min(1,g.pull[side]);
     exo.rings[k].material.color.setRGB(1,.45-load*.36,.04);
@@ -439,20 +472,22 @@ function sounds(dt) {
 
 function cameraUpdate(dt) {
   let fov=view.fov;
-  const pos=v3.set(0,view.y,view.z),look=v4.set(0,view.y-10*Math.tan(view.pitch),view.z+10);
+  const pos=v3.set(view.x,view.y,view.z),look=v4.set(view.x,view.y-10*Math.tan(view.pitch),view.z-10);
   let snapCam=mode==='play';
   if(mode==='title'||mode==='how'||mode==='load'){
-    pos.set(1.65+Math.sin(clock*.28)*.55,5.55,-.86);look.set(0,5.24,1.8);fov=46;
+    pos.set(1.65+Math.sin(clock*.28)*.55,5.55,deckZ-2.66);look.set(0,5.24,deckZ);fov=46;
   }else if(mode==='intro'){
     const t=ui.introT,L=ui.introLen;
     snapCam=true;
     if(L>2 && t<1.65){
-      pos.set(-4.85,3.3+t*.9,-9+t*3);look.set(0,3.05,3);fov=53;
+      pos.set(-4.85,3.3+t*.9,-9+t*3);look.set(0,3.05,deckZ-2);fov=53;
     }else if(L>2 && t<2.8){
-      pos.set(.75,5.38,.55);look.set(.25,5.34,1.8);fov=42;
+      pos.set(.75,5.38,deckZ-1.25);look.set(.25,5.34,deckZ);fov=42;
     }else{
       const k=THREE.MathUtils.smootherstep(L-t,0,L>2?1.8:L);
-      pos.lerp(new THREE.Vector3(.46,5.97,.43),k);look.lerp(new THREE.Vector3(0,5.64,1.85),k);fov-=24*k;
+      // 肩越しから引いて、線路の先と両手を同時に見せる。
+      pos.lerp(new THREE.Vector3(.64,6.35,deckZ+1.65),k);
+      look.lerp(new THREE.Vector3(0,5.45,deckZ-.9),k);fov-=19*k;
     }
   }else if(ui.fall || (mode==='play' && approaching(g,P))){
     // 一度だけ標識の前へ。通過したら先頭を追いながら上昇し、編成と地面を縦に収める。
@@ -464,7 +499,8 @@ function cameraUpdate(dt) {
     look.set(0,y+3.3+wide*5,z+wide*17);
     fov=71+wide*6;
   }else if(mode==='end'||mode==='result'){
-    pos.set(2.65-Math.min(1,ui.endT*.29),5.85,-.15);look.set(0,5.3,1.95);fov=44;
+    snapCam=true;
+    pos.set(2.65-Math.min(1,ui.endT*.29),5.85,deckZ-1.95);look.set(0,5.3,deckZ+.15);fov=44;
   }
   if (window.lb && lb.cam) { pos.fromArray(lb.cam.pos); look.fromArray(lb.cam.look); fov = lb.cam.fov || 40; snapCam = true; }
   // 速さの揺れ・衝撃
@@ -484,11 +520,11 @@ function cine() {
   const el = $('cine');
   if (mode !== 'intro') { el.hidden = true; return; }
   el.hidden = false;
-  const t = ui.introT, L = ui.introLen;
+  const t = ui.introT, L = ui.introLen, text=T();
   if (L > 2) {
     $('cBig').textContent = t > 2.7 && t < 3.7 ? '300 km/h' : t > 3.7 ? '1200 m' : '';
-    $('cTag').textContent = t > 2.7 && t < 3.7 ? 'RUNAWAY / SPEED' : t > 3.7 ? 'EMERGENCY BRAKE / DISTANCE' : '';
-  } else { $('cBig').textContent = '1200 m'; $('cTag').textContent = 'EMERGENCY BRAKE'; }
+    $('cTag').textContent = t > 2.7 && t < 3.7 ? text.speedTag : t > 3.7 ? text.distanceTag : '';
+  } else { $('cBig').textContent = '1200 m'; $('cTag').textContent = text.distanceTag; }
 }
 
 function simulate(){
@@ -512,9 +548,9 @@ function frame(now) {
     if(ui.introT>=ui.introLen){
       mode='play';sVis=0;acc=0;$('cine').hidden=true;
       $('hint').textContent=T().tut;
-      try{localStorage.setItem('lb_wire_tut','1');}catch(e){}
+      try{localStorage.setItem('lb_forward_tut','1');}catch(e){}
     }
-    if (H && deck.userData.clamps) { const k = ui.introT > 1.3 ? 1 : 0; deck.userData.clamps.forEach((c, i) => { if (i % 2 === 1) c.visible = k > 0; }); }
+    if (H && deck.userData.clamps) { const k = ui.introLen<=2 || ui.introT>1.3 ? 1 : 0; deck.userData.clamps.forEach((c, i) => { if (i % 2 === 1) c.visible = k > 0; }); }
   } else if (mode === 'play') {
     acc += dt;
     let n = 0;
@@ -555,7 +591,9 @@ function frame(now) {
   wires(dt);
   sparks.step(dt); steam.step(dt);
   rain.step(dt, vVis, camera);
-  rain.lines.position.copy(camera.position).setY(ui.fall?camera.position.y-6:0); rain.lines.position.z = camera.position.z - 2;
+  // 雨の粒は -5〜35m に循環する。視線の先に長く分布させる。
+  rain.lines.position.copy(camera.position).setY(ui.fall?camera.position.y-6:0);
+  rain.lines.position.z-=camera.getWorldDirection(v3).z<0 ? 34 : 2;
   if (mode === 'play' || mode === 'end') updateHud();
   cine();
   sounds(dt);
@@ -584,11 +622,16 @@ function resize() {
 if (window.visualViewport) visualViewport.addEventListener('resize', () => { lastW = 0; });
 
 function botInput(){
-  if(g.time<ui.nextShot)return;
-  const list=choices(g,false,camera.aspect);
-  const q=list.find(o=>!g.wires.some(w=>w.id===o.a.id))||list[0];
-  if(q)shoot(q.hit);
-  ui.nextShot=g.time+(q ? .36 : .08);
+  if(g.time+1e-8<ui.nextShot)return;
+  if(ui.plan){
+    const {u,v}=project(g,ui.plan.a,ui.plan.y,camera.aspect);
+    if(u>0&&u<1&&v>0&&v<1)shoot(screenRay(g,u,v,camera.aspect));
+    ui.plan=null;
+    ui.nextShot=g.time+3*DT;
+  }else{
+    ui.plan=planShot(g,20,false,camera.aspect);
+    ui.nextShot=g.time+(ui.plan?20:5)*DT;
+  }
 }
 
 // ---- 読み込み ----

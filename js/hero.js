@@ -150,7 +150,16 @@ export function buildExo(H, scene) {
     reel.position.set(0,-.045,.046);reel.rotation.x=Math.PI/2;tube.add(reel);
     ports[sd]=port;rings[sd]=ring;reels[sd]=reel;
   }
-  return {parts,reels,rings,ports};
+  // 背面ハーネスの左から発射順。通過後も4本の状態が見える位置に置く。
+  const panel=at('spine_01',new THREE.Mesh(new THREE.BoxGeometry(.32,.105,.085),plate),
+    wp('spine_01').add(new THREE.Vector3(0,.08,.126)),new THREE.Euler(-.35,0,0));
+  const lamps=Array.from({length:4},(_,i)=>{
+    const lamp=new THREE.Mesh(new THREE.BoxGeometry(.053,.06,.012),
+      new THREE.MeshBasicMaterial({color:0x222934,toneMapped:false}));
+    lamp.position.set((i-1.5)*.072,0,.045);panel.add(lamp);
+    return lamp;
+  });
+  return {parts,reels,rings,ports,lamps};
 }
 
 // ---- 体の動き ----
@@ -255,7 +264,10 @@ export function makeRig(H) {
       const pull = sd === 'l' ? p.pullL : p.pullR, fling = sd === 'l' ? p.flingL : p.flingR;
       const sh = sd === 'l' ? shoulderL : shoulderR;
       const aim=p['aim'+sd]||0;
-      const base=new THREE.Vector3(sh.x+s*(.14+pull*.37),sh.y-drop-.34+pull*.31+aim*.23,sh.z-.24+pull*.5);
+      // 発射は前へ伸ばし、張力がかかると肩ごと後ろへ引かれる。
+      const brace=p[sd==='l'?'braceL':'braceR']||0;
+      const base=new THREE.Vector3(sh.x+s*(.18+pull*.29),
+        sh.y-drop-.34+pull*.31+aim*.23,sh.z-.24-pull*.18+brace*.83);
       base.x += s * fling * 0.32; base.y += fling * 0.28; base.z += fling * 0.12;
       if (p.kneel > 0) { base.lerp(new THREE.Vector3(s * 0.16, pelvis0.y - 0.25, -0.3), p.kneel * 0.8); }
       if (p.relax > 0) { base.lerp(new THREE.Vector3(sh.x + s * 0.06, pelvis0.y - 0.08, sh.z - 0.04), p.relax); }

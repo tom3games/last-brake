@@ -1,8 +1,8 @@
 // DOM なし。1/60 秒の固定刻み。位置は線路に沿う距離、着弾点は街に固定。
-import { targets, trackAt } from './targets.js';
+import { targets, trackAt, deckZ, choices } from './targets.js';
 import { beyondSign } from './overrun.js';
 export const DT=1/60;
-export const P={ v0:300/3.6,len:1200,natural:.30,force:1.63,capacity:4,breakT:1.04 };
+export const P={ v0:300/3.6,len:1200,natural:.30,force:1.85,capacity:4,warnT:.85,breakT:1.04 };
 export function newGame(){
   return {s:0,v:P.v0,time:0,a:0,B:0,over:false,win:false,ev:[],
     wires:[],damage:{},dead:{},pull:{L:0,R:0},
@@ -12,11 +12,19 @@ export function fire(g,hit){
   if(!hit || g.over || g.dead[hit.id] || !targets[hit.id]) return null;
   const side=targets[hit.id].lat<0?'L':'R';
   const p=trackAt(g.s);
-  const distance=Math.hypot(hit.x-p.x,hit.y-5.4,hit.z-p.z);
-  const wire={...hit,side,age:0,T:0,flight:.054+distance/1250,stretch:0,serial:++g.stats.wires};
+  const distance=Math.hypot(hit.x-p.x+deckZ*Math.sin(p.th),hit.y-5.4,hit.z-p.z-deckZ*Math.cos(p.th));
+  const wire={...hit,side,age:0,T:0,taut:0,flight:.054+distance/1250,stretch:0,serial:++g.stats.wires};
   if(g.wires.length>=P.capacity) g.ev.push({k:'release',wire:g.wires.shift()});
   g.wires.push(wire);
   return wire;
+}
+
+// 自動操作とシミュレーションで共用。4灯が点いたら最古の索が赤くなるまで待つ。
+// 追視中に画面端へ抜ける手前の約24mと、反応中に進む距離を見込む。
+export function planShot(g,delay,weak=false,aspect){
+  if(g.wires.length===P.capacity && g.wires[0].T<=P.warnT)return null;
+  const near=g.s+24+g.v*delay*DT;
+  return choices(g,weak,aspect).find(o=>o.a.d>near&&!g.wires.some(w=>w.id===o.a.id));
 }
 
 export function step(g){
@@ -30,10 +38,14 @@ export function step(g){
     if(w.age<w.flight) continue;
     if(w.age-DT<w.flight) g.ev.push({k:'connect',wire:w});
     const dx=w.x-p.x,dz=w.z-p.z;
-    // 走行方向と逆向きの力だけが制動に効く。巻き取りで低速でも張力が残る。
-    w.cos=Math.max(0,(dz*cs-dx*sn-1.8)/Math.hypot(dx,dz,w.y-5.4));
+    // 通過まではリールがたるみを取るだけ。デッキより後ろに出てから制動する。
+    const back=dz*cs-dx*sn-deckZ;
+    if(back<=0)continue;
+    if(!w.taut)g.ev.push({k:'taut',wire:w});
+    w.taut+=DT;
+    w.cos=back/Math.hypot(back,dx*cs+dz*sn,w.y-5.4);
     w.stretch+=(g.v*w.cos+26)*DT;
-    w.T=Math.min(1,(w.age-w.flight)*4)*(.42+w.stretch/217);
+    w.T=Math.min(1,w.taut*4)*(.42+w.stretch/217);
     g.stats.maxT=Math.max(g.stats.maxT,w.T);
     if(w.T<=P.breakT) load[w.id]=(load[w.id]||0)+w.T;
   }

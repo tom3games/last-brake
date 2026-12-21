@@ -3,8 +3,8 @@ import { chromium, webkit } from 'playwright'
 import { spawn } from 'node:child_process'
 import { readFileSync, mkdirSync, existsSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { newGame, step, fire, P } from './js/core.js'
-import { choices, targets, screenRay, trackAt, view } from './js/targets.js'
+import { newGame, step, fire, P, DT } from './js/core.js'
+import { choices, targets, screenRay, trackAt, view, range, deckZ } from './js/targets.js'
 import { HEIGHT } from './js/overrun.js'
 import { run, checkOverrun } from './sim.mjs'
 import * as THREE from './vendor/three.module.min.js'
@@ -18,11 +18,45 @@ const beyond=checkOverrun()
 assert(beyond[0]<1&&beyond.at(-1)>270)
 ok('突き破り→4両落下→着地→結果、残速5段階と進んだ距離')
 const g=newGame()
-const hit=choices(g)[0].hit
+// 各鉄脚への照準点を他の建物に遮られず連続タップできる時間を測る。
+// 開始時点で既に射程内のものは除き、最初の一手は別に確認する。
+for(const [width,height] of [[360,640],[390,844],[430,932]]){
+  const probe=newGame(),aspect=width/height
+  const visible=new Map(targets.filter(a=>a.kind==='steel'&&a.d>range)
+    .map(a=>[a,{last:-2,streak:0,best:0}]))
+  const first=choices(probe,false,aspect).find(o=>o.depth>=80)
+  assert(first)
+  for(let i=0;probe.s<P.len;i++,probe.s+=P.v0*DT){
+    const list=choices(probe,false,aspect)
+    if(i<=30)assert(list.some(o=>o.a===first.a))
+    for(const {a} of list){
+      const time=visible.get(a)
+      if(!time)continue
+      time.streak=time.last===i-1?time.streak+1:1
+      time.best=Math.max(time.best,time.streak)
+      time.last=i
+    }
+  }
+  const times=[...visible.values()].map(t=>t.best*DT).sort((a,b)=>a-b)
+  assert(times[0]>.5)
+  ok(width+'×'+height+' 300km/h 鉄脚の連続照準 最短 '+times[0].toFixed(2)+'秒 中央値 '+times[Math.floor(times.length/2)].toFixed(2)+'秒')
+}
+const hit=choices(g).find(o=>o.depth>=80).hit
 const wire=fire(g,hit)
 assert(wire)
-tick(g,30)
-assert(wire.T>0 && g.a>P.natural)
+assert(hit.z<0)
+let caught=0,loaded=0
+while(g.s<=deckZ-hit.z){
+  step(g)
+  if(g.ev.some(e=>e.k==='connect'))caught++
+  assert(wire.T===0&&g.a===P.natural&&!g.damage[hit.id])
+}
+for(let i=0;i<18;i++){
+  step(g)
+  if(g.ev.some(e=>e.k==='taut'))loaded++
+}
+assert(caught===1&&loaded===1&&wire.T>0&&g.a>P.natural&&g.pull[wire.side]>0)
+ok('前方で着弾、通過前は無荷重、通過後だけ制動')
 assert.deepEqual([wire.x,wire.y,wire.z],[hit.x,hit.y,hit.z])
 while(g.wires.length&&!g.over)step(g)
 assert.equal(g.stats.breaks,1)
@@ -31,7 +65,7 @@ assert(!g.dead[wire.id])
 ok('刺した点は固定、速度低下・張力限界で破断')
 const pile=newGame()
 for(let i=0;i<3;i++)fire(pile,hit)
-tick(pile,70)
+tick(pile,150)
 assert(pile.dead[hit.id]&&pile.stats.falls===1&&!pile.wires.length)
 assert.equal(fire(pile,hit),null)
 ok('集中荷重、同時脱落、壊れた部材への再接続禁止')
@@ -43,7 +77,7 @@ for(const kind of ['sign','signal','corner','tower']){
     if(q&&targets[q.id].kind===kind){h=q;break}
   }
   assert(h,kind)
-  fire(test,h);tick(test,75)
+  fire(test,h);tick(test,180)
   assert(test.dead[h.id]&&!test.wires.length,kind)
   ok(kind+' の破損')
 }
@@ -61,7 +95,7 @@ for(const style of ['idle','mash','focus','weak','expert','human']){
 }
 // 別実装の Three.Raycaster と比較。カーブ中もカメラから最前面への距離と対象が合うか。
 const cam=new THREE.PerspectiveCamera(view.fov,390/844,.08,4000)
-cam.position.set(0,view.y,view.z);cam.lookAt(0,view.y-10*Math.tan(view.pitch),view.z+10)
+cam.position.set(view.x,view.y,view.z);cam.lookAt(view.x,view.y-10*Math.tan(view.pitch),view.z-10)
 cam.updateMatrixWorld()
 const ray=new THREE.Raycaster(),box=new THREE.BoxGeometry(),mat=new THREE.MeshBasicMaterial()
 let rays=0
@@ -79,7 +113,7 @@ for(const s of [0,754,900,1075,1199]){
   root.updateMatrixWorld(true)
   for(let x=.035;x<1;x+=.089)for(let y=.02;y<.73;y+=.061){
     ray.setFromCamera({x:2*x-1,y:1-2*y},cam)
-    ray.far=176
+    ray.far=range
     const ref=ray.intersectObject(root,true)[0],q=screenRay({s,dead:{}},x,y)
     assert.equal(q?.id,ref?.object.userData.id)
     if(q)assert(root.worldToLocal(ref.point).distanceTo(q)<.0001)
@@ -175,14 +209,16 @@ async function inspect(browser){
   const p=await open(browser)
   await play(p)
   assert(await p.isVisible('#finger'))
-  await tapObject(p,'steel')
+  const steel=await tapObject(p,'steel')
   assert(await p.isHidden('#tut'))
   const w=await tapObject(p,'corner')
-  await advance(p,16)
-  assert.equal(await p.evaluate(()=>lb.g.wires.length),2)
-  await advance(p,33)
-  assert(await p.evaluate(id=>lb.g.dead[id]&&lb.fragments>0&&lb.g.wires.length===1,w.id))
-  await advance(p,65)
+  assert(steel.z<0&&w.z<0)
+  await advance(p,12)
+  assert(await p.evaluate(()=>lb.g.wires.length===2&&lb.g.wires.every(w=>!w.T)))
+  // 近づいていた距離により通過時刻は変わる。破損・破断まで順に進める。
+  for(let i=0;i<30&&!await p.evaluate(id=>lb.g.dead[id],w.id);i++)await advance(p,6)
+  assert(await p.evaluate(id=>lb.g.dead[id]&&lb.fragments>0&&Snd.played.winch>0,w.id))
+  for(let i=0;i<40&&!await p.evaluate(()=>lb.g.stats.breaks);i++)await advance(p,6)
   assert(await p.evaluate(()=>lb.g.stats.breaks===1&&lb.recoil>0&&Snd.played.snap>0))
   ok('タッチで着弾・初回ガイド・破損・破断と音')
   await advance(p,1500)
