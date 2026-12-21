@@ -103,11 +103,8 @@ export function step(g){
   g.v=next;
   if(g.s>=P.len || !g.v){
     g.win=g.s<P.len; g.over=true; g.s=Math.min(P.len,g.s);
-    if(!g.win){
-      for(const wire of g.wires) g.ev.push({k:'release',wire});
-      g.wires.length=0;
-      g.pull.L=g.pull.R=0;
-    }
+    // 失敗してもワイヤーは張ったまま落ちていく（切れるのは地面に着いた時。main.js）。
+    if(!g.win) g.pull.L=g.pull.R=0;
     g.ev.push({k:g.win?'win':'fail'});
   }
 }

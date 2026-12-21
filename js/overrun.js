@@ -24,7 +24,8 @@ export function overrun(speed, t) {
   const impact = edgeTime + flight;
   const distance = speed*Math.min(t,impact);
   // 低速で後続車が橋上に残る場合、端の桁から順に支持を失う。
-  const retreat = Math.max(0, (CAR+GAP)/.53-speed);
+  // 遅くても、先に落ちた車両の重みで後続は 25m/s ほどで端へ引きずり込まれる。
+  const retreat = Math.max(0, 25-speed);
   const duration = impact + (fronts.at(-1)-NOSE)/(speed+retreat) + .32;
   const start = edgeTime*speed;
   const age = offset => Math.max(0,t-edgeTime-offset/(speed+retreat));
@@ -37,8 +38,11 @@ export function overrun(speed, t) {
     const pitch = -Math.atan2(down-drop(age(offset+length)),length);
     return {down,pitch};
   });
-  const spans = fronts.map((_,i)=>retreat ?
-    Math.max(0,t-edgeTime-(i*SPAN-EDGE+start)/retreat) : 0);
+  // 橋は崩さない。低速でも先頭の重みで後続ごと端へ引きずり込む（映像の位置 slide）。
+  const spans = fronts.map(()=>0);
+  // 端までの映像は、遅くても edgeTime で端に届く速さで滑らせる（成績の distance は別）。
+  const creep = EDGE/edgeTime, pulled = Math.max(creep, speed+retreat);
+  const slide = t<edgeTime ? creep*t : EDGE+pulled*Math.min(t-edgeTime, duration-.32-edgeTime);
   const phase = t>=duration ? 'result' : t>=impact ? 'impact' : t>=edgeTime ? 'fall' : 'break';
-  return {phase, distance, duration, cars, spans, impact, edgeTime};
+  return {phase, distance, slide, duration, cars, spans, impact, edgeTime};
 }

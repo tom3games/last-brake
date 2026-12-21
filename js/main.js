@@ -90,7 +90,7 @@ const unitG = new THREE.Group(); unitG.position.set(0, 4.22, deckZ); train.userD
 const deck = makeDeck(); unitG.add(deck);
 
 const amberWire=new THREE.Color(0xffaf39), hotWire=new THREE.Color(0xff4620);
-const pool=Array.from({length:P.capacity+5},()=>{
+const pool=Array.from({length:P.capacity+24},()=>{
   const line=makeWire();scene.add(line.grp);
   const tip=new THREE.Mesh(new THREE.OctahedronGeometry(.23),new THREE.MeshBasicMaterial({color:0xffad36}));
   scene.add(tip);
@@ -255,7 +255,7 @@ function onEvents(evs){
     }
     if(e.k==='broken'||e.k==='release'){
       if(w.T)ui.snapT[w.side]=clock;
-      tails.push({w,at:clock});if(tails.length>5)tails.shift();
+      tails.push({w,at:clock});if(tails.length>40)tails.shift();
       if(e.k==='broken'){
         Snd.play('snap',{vol:1});Snd.play('rel',{vol:.55,rate:.78});
         if(exo)sparks.emit(port(w),new THREE.Vector3(0,1,3),26,3);
@@ -288,7 +288,6 @@ function finishRun(win) {
     ui.fall=overrun(g.v,0);
     $('hud').hidden=$('pad').hidden=true;
     ui.shake=1.8;
-    if(tails.length)Snd.play('snap',{vol:.86});
     loopSet('bgm',.0001);Snd.play('metal',{vol:1,rate:.62});
     Snd.play('rubble',{vol:1,rate:.64});Snd.play('glass',{vol:.8,delay:.12});
     const p=trackAt(P.len-NOSE);
@@ -300,10 +299,9 @@ function finishRun(win) {
 function updateFall(){
   const prev=ui.fall;
   const f=ui.fall=overrun(g.v,ui.endT);
-  sVis=P.len+f.distance;
+  sVis=P.len+f.slide;
   vVis=ui.endT<f.impact ? g.v : 0;
   W.barrier.update(ui.endT,g.v);
-  W.collapse(f.spans);
   f.cars.forEach(({down,pitch},i)=>{
     const car=train.userData.cars[i];
     car.position.y=-down;
@@ -311,6 +309,12 @@ function updateFall(){
     if(down>0 && !prev.cars[i].down)Snd.play('clank',{vol:.58-i*.1});
   });
   if(prev.phase==='fall' && f.phase==='impact'){
+    // 地面に着いた瞬間に、残っていたワイヤーが全部切れる。
+    if(g.wires.length){
+      for(const w of g.wires)tails.push({w,at:clock});
+      g.wires.length=0;
+      Snd.play('snap',{vol:1});Snd.play('snap',{vol:.7,delay:.06,rate:.85});
+    }
     ui.shake=1.45;
     Snd.play('rubble',{vol:1,rate:.76});
     Snd.play('metal',{vol:.92,delay:.13});
@@ -438,6 +442,7 @@ function wires(dt){
   W.settle();
   for(const slot of pool)slot.cracks.mesh.visible=false;
   function draw(w,recoil){
+    if(index>=pool.length)return;
     const {line,tip,cracks}=pool[index++];
     const a=port(w),point=new THREE.Vector3(w.x,w.y,w.z);
     const launch=Math.min(1,(w.age+(won?ui.endT:0))/w.flight);
@@ -469,7 +474,7 @@ function wires(dt){
     if(!won && recoil===null && w.T>.35 && Math.random()<dt*(4*w.T+hot*14))
       sparks.emit(a,new THREE.Vector3(0,.5,2),3,1.4);
   }
-  if(exo && (mode==='play'||won||ui.fall && ui.endT<.48)){
+  if(exo && (mode==='play'||won||ui.fall)){
     for(const w of g.wires)draw(w,null);
     tails=tails.filter(t=>clock-t.at<.42);
     for(const t of tails) draw(t.w,(clock-t.at)/.42);

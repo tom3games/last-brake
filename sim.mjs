@@ -50,16 +50,16 @@ export function checkOverrun(){
     assert(approaching(g,P));
     step(g);
     assert(g.over&&!g.win&&g.s===P.len);
-    assert.deepEqual(g.ev.map(e=>e.k),['release','fail']);
-    assert.equal(g.wires.length,0);
+    assert.deepEqual(g.ev.map(e=>e.k),['fail']);
+    assert(g.wires.length>0);
     const r=record(g),phases=[],starts=[];
     let frame;
-    for(let tick=0;tick<=6/DT;tick++){
+    for(let tick=0;tick<=9/DT;tick++){
       const t=tick*DT;
       frame=overrun(g.v,t);
       if(frame.phase!==phases.at(-1))phases.push(frame.phase);
       assert(Math.abs(frame.distance-Math.min(g.v*t,r.beyond))<1e-7);
-      if(!frame.spans[0]&&frame.distance<EDGE)assert.equal(frame.cars[0].down,0);
+      if(frame.slide<EDGE-1e-9)assert.equal(frame.cars[0].down,0);
       frame.cars.forEach(({down,pitch},i)=>{
         if(down>0&&starts[i]===undefined){
           assert(pitch<0);
@@ -70,7 +70,7 @@ export function checkOverrun(){
       if(frame.phase==='result')break;
     }
     assert.deepEqual(phases,['break','fall','impact','result']);
-    assert(frame.duration>=4&&frame.duration<=6);
+    assert(frame.duration>=4&&frame.duration<=8);
     assert.equal(starts.length,4);
     assert(frame.cars.every(c=>c.down===HEIGHT));
     assert.equal(frame.distance,r.beyond);
