@@ -448,7 +448,7 @@ function wires(dt){
     const launch=Math.min(1,(w.age+(won?ui.endT:0))/w.flight);
     const reach=recoil===null?launch:.42*(1-recoil)**2;
     const wear=(g.damage[w.key]||0)/targets[w.id].hp;
-    const hot=Math.max(THREE.MathUtils.smoothstep(w.T,.78,.92),
+    let hot=Math.max(THREE.MathUtils.smoothstep(w.T,.78,.92),
       THREE.MathUtils.smoothstep(wear,.24,.55))*(1-slack);
     if(recoil===null && w.T && wear>.004){
       const offset=Math.min(1,wear*1.9)*.145*Math.sin(clock*29+w.id)*(1-slack);
@@ -463,10 +463,13 @@ function wires(dt){
     const b=point.applyMatrix4(worldG.matrixWorld);
     if(!won&&wear>.4&&Math.random()<dt*14)sparks.emit(b,new THREE.Vector3(0,0,g.v),6,4);
     col.set(0x69e1ff).lerp(amberWire,Math.min(1,w.T*2.5)*(1-slack));
+    // 落ちている間は、張りつめて切れそうな赤で太く見せる（止まるかもしれない期待）。
+    const falling=!!ui.fall&&recoil===null;
+    if(falling)hot=Math.max(hot,.85);
     if(hot>0)col.lerp(hotWire,hot);
     const sag=.04+1.15*(1-Math.min(1,w.T*2))+slack*Math.min(6,a.distanceTo(b)*.22);
     line.update(a,b,{reach,sag:recoil===null?sag:.03,
-      amp:(.012+hot*.065)*(1-slack),t:clock+w.serial,width:.026,glowA:.92,color:col,
+      amp:(.012+hot*.065)*(1-slack),t:clock+w.serial,width:falling?.11:.026,glowA:falling?1:.92,color:col,
       whip:recoil===null?0:1.4*(1-recoil)},camera.position);
     tip.visible=recoil===null;
     tip.position.lerpVectors(a,b,reach);
