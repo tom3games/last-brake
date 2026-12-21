@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>LAST BRAKE｜時速300kmの暴走列車をワイヤーで止める3Dアクション</title>
-<meta name="description" content="時速300kmで暴走する列車の先頭に立ち、左右の指で2本の制動ワイヤーを操って終端1200mの手前で止める。張力・熱・左右のバランスを読み切る、スマホ縦で遊べる無料の3Dアクション。">
+<meta name="description" content="時速300kmの暴走列車の先頭に立ち、街の建物や鉄脚をタップ。両手から鋼のワイヤーを撃ち、終端までの1200mで列車を止めよう。">
 <meta property="og:type" content="website">
 <meta property="og:title" content="LAST BRAKE｜時速300kmの暴走列車をワイヤーで止める">
-<meta property="og:description" content="左右の指で2本の制動ワイヤー。張力・熱・バランスを読んで、終端1200mの手前で止めろ。">
+<meta property="og:description" content="鉄脚を狙ってワイヤーを撃ち、終端までに止めろ。">
 <meta property="og:image" content="https://tom3games.com/play/last-brake/og.png">
 <meta property="og:url" content="https://tom3games.com/play/last-brake/">
 <meta name="twitter:card" content="summary_large_image">
@@ -55,8 +55,8 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #how{z-index:21;background:rgba(7,8,12,.86);padding:calc(env(safe-area-inset-top) + 22px) 22px calc(var(--bot) + 18px);justify-content:flex-start}
 #how .pg{flex:none}
 #how h2{margin:4px 0 16px;font-size:12px;letter-spacing:.3em;color:var(--amber)}
-#how .fig{height:max(60px,min(30vh,210px,calc(var(--vh,100svh) - 520px - env(safe-area-inset-top) - var(--inapp-bot,0px))));display:grid;place-items:center;margin-bottom:12px}
-#how .fig svg{height:100%;width:auto;max-width:100%}
+#how .fig{grid-template-rows:minmax(0,1fr);height:110px;height:max(60px,min(30vh,210px,calc(var(--vh,100svh) - 520px - env(safe-area-inset-top) - var(--inapp-bot,0px))));display:grid;place-items:center;margin-bottom:12px}
+#how .fig svg{height:100%;width:auto;max-width:100%;min-height:0}
 #how ol{list-style:none;margin:0;padding:0;min-height:150px}
 #how li{font-size:16px;line-height:1.55;padding:10px 0;border-top:1px solid rgba(238,242,246,.14)}
 #how .nav{display:flex;align-items:center;gap:14px;margin-top:16px}
@@ -73,27 +73,9 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #hud .track{position:absolute;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 92px);width:58%;height:3px;background:rgba(238,242,246,.22)}
 #hud .track i{position:absolute;left:0;top:0;bottom:0;background:var(--amber)}
 #hud .track b{position:absolute;right:0;top:-5px;width:2px;height:13px;background:var(--red)}
-.side{position:absolute;top:34%;width:48px;display:flex;flex-direction:column;align-items:center;gap:6px}
-.side.l{left:10px}.side.r{right:10px}
-.meter{position:relative;width:10px;height:min(26vh,190px);border:1px solid rgba(238,242,246,.45);background:rgba(8,10,14,.35)}
-.meter i{position:absolute;left:0;right:0;bottom:0;height:0}
-.meter.t i{background:var(--ice)}
-.meter.h i{background:linear-gradient(#ff4d3d,#ffb547 60%,#ffd9a0)}
-.meter .mk{position:absolute;left:-3px;right:-3px;height:1px;background:#fff}
-.meter .mk.r{background:var(--red)}
-.pair{display:flex;gap:6px}
-.st{font-size:9px;font-weight:800;letter-spacing:.14em;text-align:center;min-height:12px;white-space:nowrap}
-.rail{width:30px;height:48px;position:relative;border-left:1px dashed rgba(238,242,246,.25)}
-.rail i{position:absolute;left:-2px;width:3px;background:var(--ice)}
-.bal{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--bot) + 20px);width:56%;text-align:center}
-.bal .bk{position:relative;height:16px}
-.bal .bk:before{content:"";position:absolute;left:0;right:0;top:7px;height:2px;background:rgba(238,242,246,.35)}
-.bal .bk .w{position:absolute;top:2px;height:12px;width:1px;background:var(--red)}
-.bal .bk .c{position:absolute;left:50%;top:0;height:16px;width:1px;background:rgba(238,242,246,.6)}
-.bal .nd{position:absolute;top:-1px;width:6px;height:18px;margin-left:-3px;background:#fff;border-radius:1px;box-shadow:0 0 8px rgba(255,255,255,.6)}
-.bal.warn .nd{background:var(--red);box-shadow:0 0 10px var(--red)}
-#tut{position:absolute;left:0;right:0;bottom:calc(var(--bot) + 64px);text-align:center;font-size:15px;font-weight:800;letter-spacing:.06em;text-shadow:0 1px 8px rgba(0,0,0,.8)}
-#tut .hand{display:inline-block;width:38px;height:38px;border-radius:50%;border:2px solid #fff;margin:0 8px;vertical-align:middle;animation:tp 1.2s infinite}
+#tut{position:absolute;inset:0}
+#hint{position:absolute;bottom:calc(var(--bot) + 36px);width:100%;text-align:center;font-size:16px;font-weight:800;text-shadow:0 2px 6px black}
+#finger{position:absolute;margin:-19px 0 0 -19px;width:34px;height:34px;border-radius:50%;background:#fff5;border:2px solid white;box-shadow:0 0 0 5px #ffb54788;animation:tp .85s infinite}
 @keyframes tp{0%{transform:scale(1);opacity:1}60%{transform:scale(.8);opacity:.6}100%{transform:scale(1);opacity:1}}
 #skip{position:absolute;right:14px;bottom:calc(var(--bot) + 16px);font-size:12px;letter-spacing:.1em;color:rgba(238,242,246,.75)}
 #warnflash{position:absolute;inset:0;box-shadow:inset 0 0 0 0 rgba(255,60,40,0);transition:box-shadow .15s}
@@ -103,8 +85,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #cine .tag{position:absolute;left:22px;bottom:14vh;font-size:13px;letter-spacing:.24em;font-weight:800;color:var(--amber)}
 #cine .big{position:absolute;left:22px;bottom:calc(14vh + 22px);font-size:42px;font-weight:900;letter-spacing:.02em}
 #pad{position:fixed;inset:0;z-index:9;touch-action:none}
-#hud.intro .side,#hud.intro .spd,#hud.intro .track,#hud.intro .bal{display:none}
-#black{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:15;transition:opacity .6s}
+#hud.intro .spd,#hud.intro .track{display:none}
 
 /* 結果 */
 #result{z-index:22;background:linear-gradient(rgba(6,7,10,.35),rgba(6,7,10,.9) 38%);padding:calc(env(safe-area-inset-top) + 14px) 18px calc(var(--bot) + 10px);justify-content:flex-start}
@@ -143,7 +124,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
     <g><path d="M120 96 L240 96 L262 88 Q270 84 262 82 L236 80 L120 80 Z" fill="#e9ecef"/><rect x="128" y="85" width="100" height="3" fill="#ffb547" class="lamp"/>
     <rect x="258" y="86" width="5" height="2" fill="#fff"/></g>
   </svg>
-  <div class="lt"><b id="loadT">制動装置を準備中</b><div class="bar"><i id="loadBar"></i></div></div>
+  <div class="lt"><b id="loadT">ワイヤーを装填中</b><div class="bar"><i id="loadBar"></i></div></div>
 </div>
 
 <div id="title" class="scr" hidden>
@@ -172,17 +153,12 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
   <div class="spd"><span class="v num" id="hSpd">300</span><span class="u">KM/H</span>
     <div class="dist num" id="hDist">1200 m</div></div>
   <div class="track"><i id="hProg"></i><b></b></div>
-  <div class="side l"><div class="pair"><div class="meter t" id="mTL"><i></i><span class="mk" style="bottom:76.9%"></span><span class="mk r" style="bottom:86.2%"></span></div><div class="meter h" id="mHL"><i></i></div></div>
-    <div class="lbl" style="font-size:8px">T&nbsp;&nbsp;H</div><div class="st" id="sL">READY</div><div class="rail" id="rL"></div></div>
-  <div class="side r"><div class="pair"><div class="meter t" id="mTR"><i></i><span class="mk" style="bottom:76.9%"></span><span class="mk r" style="bottom:86.2%"></span></div><div class="meter h" id="mHR"><i></i></div></div>
-    <div class="lbl" style="font-size:8px">T&nbsp;&nbsp;H</div><div class="st" id="sR">READY</div><div class="rail" id="rR"></div></div>
-  <div class="bal" id="bal"><div class="lbl">BALANCE</div><div class="bk"><span class="w" style="left:17.5%"></span><span class="w" style="left:82.5%"></span><span class="c"></span><span class="nd" id="bN" style="left:50%"></span></div></div>
-  <div id="tut" hidden></div>
+  <div id="tut" hidden><span id="finger"></span><span id="hint"></span></div>
   <div id="warnflash"></div>
   <div id="cine" hidden><div class="bars"></div><div class="big num" id="cBig"></div><div class="tag" id="cTag"></div><div id="skip"></div></div>
 </div>
 <div id="pad" hidden></div>
-<div id="black"></div>
+
 
 <div id="result" class="scr" hidden>
   <div class="rep">
@@ -223,9 +199,9 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 })();
 </script>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/addons/"}}</script>
-<script src="data.js?v=1"></script>
-<script src="sfx.js?v=1"></script>
-<script type="module" src="js/main.js?v=1"></script>
+<script src="data.js?v=2"></script>
+<script src="sfx.js?v=2"></script>
+<script type="module" src="js/main.js?v=2"></script>
 <script src="support.js?v=1" data-ja="缶コーヒー" data-en="a coffee" data-ko="커피"></script>
 </body>
 </html>

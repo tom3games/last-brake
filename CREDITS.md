@@ -19,3 +19,9 @@
 
 ## ライブラリ
 - three.js（MIT）
+
+## 構造物の破損・衝突（録音、CC0）
+- rubberduck / [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx)
+- bfh1_rock_breaking_01.ogg → snd/rock_breaking_01.mp3（コンクリート）
+- bfh1_glass_breaking_06.ogg → snd/glass_breaking_06.mp3（外壁のガラス）
+- bfh1_metal_falling_01.ogg → snd/metal_falling_01.mp3（看板・鉄骨）

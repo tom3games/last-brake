@@ -1,15 +1,16 @@
 // LAST BRAKE 本体: 画面・入力・カメラ・音・流れ
 import * as THREE from 'three';
-import { newGame, step, record, analyze, better, railAt, nextRail, curveAt, P, DT, RAILS } from './core.js';
+import {newGame,step,fire,record,analyze,better,P,DT} from './core.js';
+import {pick, targets, choices, view} from './targets.js';
 import { makeWorld, makeSky, makeTrain, makeDeck, trackAt } from './world.js';
 import { loadHero, buildExo, makeRig, hairWind } from './hero.js';
-import { makeWire, makeSparks, makeSteam, makeRain } from './fx.js';
+import { makeWire, makeSparks, makeSteam, makeRain, makeDebris } from './fx.js';
 
 window.__jsUp = true;
 const $ = (id) => document.getElementById(id);
 const Snd = window.Snd;
 const params = new URLSearchParams(location.search);
-const BOT = params.get('bot') === '1';
+let autoPlay = params.get('bot') === '1';
 
 // ---- 言語 ----
 const LANGS = ['ja', 'en', 'ko'];
@@ -31,7 +32,7 @@ function applyMute() { Snd.setMute(muted); $('sndW').style.opacity = muted ? 0.1
 $('bSnd').onclick = () => { muted = !muted; try { localStorage.setItem('lb_mute', muted ? '1' : '0'); } catch (e) {} Snd.init(); applyMute(); };
 
 // ---- 音 ----
-Snd.def({ latch: 'snd/latch.mp3', clank: 'snd/clank.mp3', rel: 'snd/metal4.mp3', snap: 'snd/snap.mp3', steam: ['snd/steam1.mp3', 'snd/steam2.mp3'], screech: 'snd/screech.mp3', breath: 'snd/breath.mp3', heart: 'snd/heart.mp3', winch: 'snd/winch.mp3' });
+Snd.def({rubble:'snd/rock_breaking_01.mp3',glass:'snd/glass_breaking_06.mp3',metal:'snd/metal_falling_01.mp3', latch: 'snd/latch.mp3', clank: 'snd/clank.mp3', rel: 'snd/metal4.mp3', snap: 'snd/snap.mp3', steam: ['snd/steam1.mp3', 'snd/steam2.mp3'], screech: 'snd/screech.mp3', breath: 'snd/breath.mp3', heart: 'snd/heart.mp3', winch: 'snd/winch.mp3' });
 const LOOPS = { run: 'snd/rolling.mp3', wind: 'snd/wind.mp3', bgm: 'snd/bgm_perc.mp3', drone: 'snd/drone.mp3', motor: 'snd/motor.mp3', alarm: 'snd/alarm.mp3' };
 function loopSet(slot, vol, rate) {
   const l = Snd.loops[slot]; if (!l || !l.node || !Snd.ctx) return;
@@ -46,15 +47,16 @@ function startLoops() {
 
 // ---- 画面 ----
 const canvas = $('c');
-const lowEnd = /Android|iPhone|iPad/.test(navigator.userAgent) && (navigator.hardwareConcurrency || 4) <= 4;
+const mobile=matchMedia('(pointer:coarse)').matches || /Android|iPhone|iPad/.test(navigator.userAgent);
+const lowEnd=mobile && (navigator.hardwareConcurrency||4)<=4;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lowEnd, powerPreference: 'high-performance' });
-let pr = Math.min(window.devicePixelRatio || 1, lowEnd ? 1.3 : 1.75);
+let pr = Math.min(window.devicePixelRatio || 1, mobile ? 1.35 : 1.75);
 renderer.setPixelRatio(pr);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.enabled = !lowEnd; renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
-scene.fog = new THREE.FogExp2(0x5b4250, 0.0019);
+scene.fog = new THREE.FogExp2(0xbd8e7d, 0.0067);
 const camera = new THREE.PerspectiveCamera(70, 1, 0.08, 4000);
 
 const sky = makeSky(); scene.add(sky);
@@ -63,42 +65,48 @@ const sky = makeSky(); scene.add(sky);
   const pm = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene(); envScene.add(makeSky());
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000), new THREE.MeshBasicMaterial({ color: 0x2a2230 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -40; envScene.add(ground);
-  scene.environment = pm.fromScene(envScene, 0.04).texture;
+  scene.environment = pm.fromScene(envScene, 0.04, .1, 4000, {size:mobile?128:256}).texture;
+  pm.dispose();
+  envScene.children.forEach(m=>{m.geometry.dispose();m.material.dispose();});
   scene.environmentIntensity = 0.85;
 }
-const hemi = new THREE.HemisphereLight(0x8a7aa8, 0x2a2026, 0.9); scene.add(hemi);
+const hemi = new THREE.HemisphereLight(0xb2cfff, 0x584239, 1.4); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffb07a, 2.6);
-sun.position.set(-6, 9, -14); sun.target.position.set(0, 3, 2);
-sun.castShadow = true; sun.shadow.mapSize.set(lowEnd ? 1024 : 2048, lowEnd ? 1024 : 2048);
+sun.position.set(-6, 10, 12); sun.target.position.set(0, 3, 2);
+sun.castShadow = true; sun.shadow.mapSize.set(mobile ? 512 : 1024, mobile ? 512 : 1024);
 Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 40 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 scene.add(sun, sun.target);
-const rim = new THREE.DirectionalLight(0x9fc4ff, 0.8); rim.position.set(5, 6, 8); scene.add(rim);
+const rim = new THREE.DirectionalLight(0xc6ddff, 1.65); rim.position.set(5, 6, -8); scene.add(rim);
 
-const W = makeWorld(renderer, lowEnd ? 0 : 1);
+const W = makeWorld(renderer, mobile ? 0 : 1);
 const worldG = new THREE.Group(); worldG.add(W.root); scene.add(worldG);
 worldG.matrixAutoUpdate = true;
 
 const trainG = new THREE.Group(); scene.add(trainG);
 const train = makeTrain(); trainG.add(train);
-const unitG = new THREE.Group(); unitG.position.set(0, 3.05, 1.8); trainG.add(unitG);  // 救助デッキ（傾く）
+const unitG = new THREE.Group(); unitG.position.set(0, 4.22, 1.8); trainG.add(unitG);  // 救助デッキ（傾く）
 const deck = makeDeck(); unitG.add(deck);
 
-const wireL = makeWire(), wireR = makeWire(); scene.add(wireL.grp, wireR.grp);
+const amberWire=new THREE.Color(0xffaf39), hotWire=new THREE.Color(0xff4620);
+const pool=Array.from({length:P.capacity+5},()=>{
+  const line=makeWire();scene.add(line.grp);
+  const tip=new THREE.Mesh(new THREE.OctahedronGeometry(.23),new THREE.MeshBasicMaterial({color:0xffad36}));
+  scene.add(tip);
+  return {line,tip};
+});
+let tails=[];
+const debris=makeDebris(worldG,mobile);
 const sparks = makeSparks(lowEnd ? 160 : 280); scene.add(sparks.pts);
 const steam = makeSteam(lowEnd ? 24 : 40); scene.add(steam.grp);
 const rain = makeRain(lowEnd ? 160 : 280); scene.add(rain.lines);
-const shoeMat = new THREE.MeshStandardMaterial({ color: 0x31353c, metalness: 0.85, roughness: 0.3, emissive: 0x000000 });
-const shoes = {};
-for (const sd of ['L', 'R']) {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 1.1), shoeMat.clone()); g.add(body);
-  const hook = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.03, 8, 16), new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.9, roughness: 0.25 }));
-  hook.position.set(sd === 'L' ? 0.25 : -0.25, 0.1, 0); hook.rotation.y = Math.PI / 2; g.add(hook);
-  g.visible = false; trainG.add(g); shoes[sd] = { g, body };
-}
-const SHOE = (sd) => new THREE.Vector3((sd === 'L' ? -1 : 1) * (W.RAIL_LAT - 0.45), W.RAIL_Y + 0.05, 2.6);
-
+const contact=document.createElement('canvas');contact.width=contact.height=64;
+const cx=contact.getContext('2d'),grad=cx.createRadialGradient(32,32,0,32,32,32);
+grad.addColorStop(0,'rgba(0,0,0,.84)');grad.addColorStop(1,'rgba(0,0,0,0)');
+cx.fillStyle=grad;cx.fillRect(0,0,64,64);
+const shade=new THREE.Mesh(new THREE.PlaneGeometry(1.6,1.25),
+  new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(contact),transparent:true,depthWrite:false}));
+shade.rotation.x=-Math.PI/2;shade.position.y=.085;unitG.add(shade);
 let H = null, exo = null, rig = null;
 const hairU = { wind: { value: 0.5 }, time: { value: 0 } };
 
@@ -110,49 +118,42 @@ let vVis = P.v0;
 let acc = 0, last = performance.now(), clock = 0;
 let paused = false, stepReq = 0;
 let firstRun = true, howShown = false;
-const input = { L: false, R: false };
-const ptrs = new Map();
-const keys = { L: false, R: false };
-const ui = { introT: 0, introLen: 0, endT: 0, flash: 0, shake: 0, tutStep: -1, tutHold: 0, wireT: { L: 0, R: 0 }, snapT: { L: -9, R: -9 }, lastSt: { L: 'idle', R: 'idle' }, beatT: 0, best: null, prev: null, runs: 0 };
-try { ui.best = JSON.parse(localStorage.getItem('lb_best') || 'null'); ui.prev = JSON.parse(localStorage.getItem('lb_prev') || 'null'); } catch (e) {}
+const ui={introT:0,introLen:0,endT:0,flash:0,shake:0,snapT:{L:-9,R:-9},beatT:0,best:null,prev:null,runs:0};
+try { ui.best = JSON.parse(localStorage.getItem('lb_wire_best') || 'null'); ui.prev = JSON.parse(localStorage.getItem('lb_wire_prev') || 'null'); } catch (e) {}
 
-// ---- 入力（押し始めた側で固定。中央をまたいでも入れ替えない） ----
-const pad = $('pad');
-pad.addEventListener('pointerdown', (e) => {
+// 直前に描画したカメラから街の座標系へレイを戻す。
+const pad=$('pad'), ray=new THREE.Raycaster(), inverse=new THREE.Matrix4();
+function aim(x,y){
+  const r=canvas.getBoundingClientRect();
+  ray.setFromCamera({x:2*(x-r.left)/r.width-1,y:1-2*(y-r.top)/r.height},camera);
+  ray.ray.applyMatrix4(inverse.copy(worldG.matrixWorld).invert());
+  return pick(g,ray.ray.origin,ray.ray.direction);
+}
+function shoot(hit){
+  const wire=fire(g,hit);
+  if(!wire) return;
+  Snd.play('latch',{vol:.5,rate:1.27});
+  if(exo) sparks.emit(port(wire),new THREE.Vector3(0,.4,2),9,1.8);
+  onEvents(g.ev);g.ev.length=0;
+}
+pad.addEventListener('pointerdown',e=>{
   e.preventDefault();
-  if (mode === 'intro') { skipIntro(); return; }
-  if (mode !== 'play') return;
-  const side = e.clientX < innerWidth / 2 ? 'L' : 'R';
-  ptrs.set(e.pointerId, side);
-  try { pad.setPointerCapture(e.pointerId); } catch (_) {}
-  syncInput();
+  if(mode==='intro') {skipIntro();return;}
+  if(mode!=='play')return;
+  ui.tutorial=false; $('tut').hidden=true;
+  shoot(aim(e.clientX,e.clientY));
 });
-const up = (e) => { if (ptrs.delete(e.pointerId)) syncInput(); };
-pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up); pad.addEventListener('lostpointercapture', up);
-function syncInput() { input.L = keys.L; input.R = keys.R; for (const s of ptrs.values()) input[s] = true; }
-addEventListener('keydown', (e) => {
-  if (e.repeat) return;
-  if (mode === 'intro' && (e.code === 'Space' || e.code === 'Enter')) return skipIntro();
-  if (e.code === 'KeyA' || e.code === 'ArrowLeft') { keys.L = true; syncInput(); }
-  if (e.code === 'KeyD' || e.code === 'ArrowRight') { keys.R = true; syncInput(); }
-  if ((e.code === 'Space' || e.code === 'Enter') && mode === 'result') $('bAgain').click();
-});
-addEventListener('keyup', (e) => {
-  if (e.code === 'KeyA' || e.code === 'ArrowLeft') { keys.L = false; syncInput(); }
-  if (e.code === 'KeyD' || e.code === 'ArrowRight') { keys.R = false; syncInput(); }
-});
-addEventListener('blur', () => { ptrs.clear(); keys.L = keys.R = false; syncInput(); });
 
 // ---- 画面の切替 ----
 function show(id) { for (const k of ['title', 'how', 'hud', 'result']) $(k).hidden = k !== id && !(id === 'hud' && k === 'hud'); $('pad').hidden = !(id === 'hud'); }
 $('bStart').onclick = () => { Snd.init(); applyMute(); startLoops(); if (!howShown) openHow(); else beginRun(); };
 $('bHow').onclick = () => { Snd.init(); openHow(true); };
 let howPage = 0, howOnly = false;
-const FIG = [
-  `<svg viewBox="0 0 200 150"><rect x="20" y="6" width="160" height="138" rx="10" fill="none" stroke="#eef2f6" stroke-width="2"/><line x1="100" y1="10" x2="100" y2="140" stroke="#eef2f6" stroke-dasharray="4 4" opacity=".5"/><circle cx="58" cy="104" r="15" fill="rgba(169,220,255,.25)" stroke="#a9dcff" stroke-width="2"/><circle cx="142" cy="104" r="15" fill="rgba(169,220,255,.25)" stroke="#a9dcff" stroke-width="2"/><path d="M58 64 L22 52" stroke="#a9dcff" stroke-width="2.4"/><path d="M142 64 L178 52" stroke="#a9dcff" stroke-width="2.4"/><circle cx="100" cy="62" r="9" fill="#eef2f6"/><path d="M90 74h20l4 30H86z" fill="#eef2f6"/></svg>`,
-  `<svg viewBox="0 0 200 150"><rect x="40" y="10" width="20" height="130" fill="none" stroke="#eef2f6" stroke-width="2"/><rect x="40" y="60" width="20" height="80" fill="#a9dcff"/><rect x="40" y="36" width="20" height="24" fill="#ffb547"/><rect x="40" y="20" width="20" height="16" fill="#ff4d3d"/><line x1="34" y1="36" x2="66" y2="36" stroke="#fff" stroke-width="2"/><path d="M84 40 q20 -18 40 0 t40 0" stroke="#ff4d3d" stroke-width="3" fill="none"/><path d="M84 100 q40 24 80 0" stroke="#a9dcff" stroke-width="3" fill="none"/><text x="124" y="136" fill="#eef2f6" font-size="12" text-anchor="middle" font-family="sans-serif" font-weight="700">RELEASE</text></svg>`,
-  `<svg viewBox="0 0 200 150"><g transform="rotate(-14 100 90)"><rect x="40" y="84" width="120" height="10" fill="#eef2f6"/><circle cx="100" cy="52" r="10" fill="#eef2f6"/><path d="M88 64h24l6 22H82z" fill="#eef2f6"/></g><path d="M30 120 L170 120" stroke="#eef2f6" stroke-width="2" opacity=".5"/><rect x="60" y="130" width="80" height="4" fill="rgba(238,242,246,.3)"/><rect x="62" y="128" width="6" height="8" fill="#ff4d3d"/><rect x="132" y="128" width="6" height="8" fill="#ff4d3d"/><rect x="74" y="127" width="4" height="10" fill="#fff"/></svg>`,
-];
+const FIG=[
+  '<path d="M8 120V28h47v92m90 0V12h46v108M21 43h22m-22 14h22m114-27h22m-22 14h22"/><circle cx="101" cy="89" r="9"/><path d="M93 125v-22h16v22M77 91l15 14m17 0 15-14M77 91 32 66m92 25 42-37"/><circle cx="32" cy="66" r="17" fill="#ffb54755" stroke="#ffb547"/>',
+  '<path d="M14 19h69v13H14zM30 32v96h37V32M26 59h45v13H26zM26 96h45v13H26z" fill="#386578"/><path d="M27 68h43m-43 37h43" stroke="#ffb547" stroke-width="6"/><path d="M155 127V85l-6-8 8-8-4-8V39m-27 9 60 24-13 31-60-24z" stroke="#ff7252"/>',
+  '<path d="M9 44 81 82l-4-18 15 11m21 7 15 8-5-17 66 32" stroke="#ff7050"/><path d="m93 48 10 13 3-20m-5 59 9 13 3-20M12 131h176"/><path d="M33 116V26h36v26m0 46v18M153 69V16h33v70" stroke="#ffb547"/>'
+].map(body=>'<svg viewBox="0 0 200 150" fill="none" stroke="#e8f3fc" stroke-width="3" stroke-linejoin="round">'+body+'</svg>');
 function showHowPage(i) {
   const t = T(); howPage = i;
   $('howFig').innerHTML = FIG[i];
@@ -178,50 +179,72 @@ $('bShare').onclick = () => {
 
 function beginRun() {
   g = newGame();
-  ptrs.clear(); syncInput();
-  ui.wireT = { L: 0, R: 0 }; ui.snapT = { L: -9, R: -9 }; ui.lastSt = { L: 'idle', R: 'idle' };
+  W.reset();W.barrier.rotation.x=0;debris.reset();tails=[];ui.shake=ui.flash=ui.endT=0;
+  $('warnflash').style.boxShadow='none';
+  ui.snapT={L:-9,R:-9};ui.nextShot=0;
+  trainG.rotation.set(0,0,0);trainG.position.set(0,0,0);
+  $('tut').hidden=true;
+  ui.tutorial=firstRun;
+  try{if(localStorage.getItem('lb_wire_tut'))ui.tutorial=false;}catch(e){}
   ui.introLen = firstRun ? 4.6 : 1.2; ui.introT = 0;
   sVis = -ui.introLen * P.v0; vVis = P.v0;
   mode = 'intro'; show('hud');
   $('cine').hidden = false; $('skip').textContent = firstRun ? '' : T().skip;
-  $('black').style.opacity = 0;
-  let tutDone = false; try { tutDone = localStorage.getItem('lb_tut') === '1'; } catch (e) {}
-  ui.tutStep = tutDone ? -1 : 0; ui.tutHold = 0;
   loopSet('bgm', 0.0001);
   Snd.loop('alarm', LOOPS.alarm, 0.0001);
 }
 function skipIntro() { if (!firstRun && ui.introT < ui.introLen - 0.3) { ui.introT = ui.introLen - 0.3; sVis = -0.3 * P.v0; } }
 
 // ---- 1 ステップの出来事 → 音・演出 ----
-function onEvents(evs) {
-  for (const e of evs) {
-    const sd = e.side;
-    if (e.k === 'fire') { Snd.play('latch', { vol: 0.5 }); ui.wireT[sd] = 0; }
-    if (e.k === 'connect') { Snd.play('clank', { vol: 0.8 }); ui.shake += 0.12; }
-    if (e.k === 'release' || e.k === 'railEnd') { Snd.play('rel', { vol: 0.45, rate: 1.2 }); ui.relT = ui.relT || {}; ui.relT[sd] = clock; }
-    if (e.k === 'broken') { Snd.play('snap', { vol: 1 }); Snd.play('rel', { vol: 0.7, rate: 0.7 }); ui.snapT[sd] = clock; ui.shake += 0.6; flashWarn(0.6); }
-    if (e.k === 'hot') { Snd.play('steam', { vol: 0.9 }); ui.shake += 0.2; }
-    if (e.k === 'stumble') { Snd.play('rel', { vol: 0.8, rate: 0.6 }); ui.shake += 0.5; flashWarn(0.5); }
-    if (e.k === 'win') finishRun(true);
-    if (e.k === 'fail') finishRun(false);
+function port(w){return exo.ports[w.side.toLowerCase()].getWorldPosition(new THREE.Vector3());}
+function endPoint(w){return new THREE.Vector3(w.x,w.y,w.z).applyMatrix4(worldG.matrixWorld);}
+function onEvents(evs){
+  for(const e of evs){
+    const w=e.wire;
+    if(e.k==='connect'){
+      Snd.play('clank',{vol:.52});ui.shake+=.11;
+      sparks.emit(endPoint(w),new THREE.Vector3(0,1,g.v),18,6);
+    }
+    if(e.k==='collapse'){
+      const a=targets[w.id];
+      W.breakPart(w.id);debris.burst(w,a);
+      Snd.play(a.kind==='sign'||a.kind==='steel'?'metal':'rubble',{vol:.82});
+      if(a.kind==='corner'||a.kind==='tower') Snd.play('glass',{vol:.78});
+      ui.shake+=.46;
+    }
+    if(e.k==='broken'||e.k==='release'){
+      ui.snapT[w.side]=clock;
+      tails.push({w,at:clock});if(tails.length>5)tails.shift();
+      if(e.k==='broken'){
+        Snd.play('snap',{vol:1});Snd.play('rel',{vol:.55,rate:.78});
+        if(exo)sparks.emit(port(w),new THREE.Vector3(0,1,3),26,3);
+        ui.shake+=.6;
+      }
+    }
+    if(e.k==='win'||e.k==='fail') finishRun(e.k==='win');
   }
 }
-function flashWarn(a) { ui.flash = Math.max(ui.flash, a); }
 
 function finishRun(win) {
   mode = 'end'; ui.endT = 0; ui.win = win;
-  ptrs.clear(); syncInput();
   const rec = record(g); ui.lastRec = rec; ui.why = analyze(g);
   ui.isBest = better(rec, ui.best);
   ui.showBest = ui.isBest && (!!ui.best || rec.win);
   ui.prevRec = ui.prev;
   if (ui.isBest) ui.best = rec;
   ui.prev = rec;
-  try { localStorage.setItem('lb_best', JSON.stringify(ui.best)); localStorage.setItem('lb_prev', JSON.stringify(rec)); if (ui.tutStep < 0 || ui.tutStep >= 4) localStorage.setItem('lb_tut', '1'); } catch (e) {}
+  try { localStorage.setItem('lb_wire_best', JSON.stringify(ui.best)); localStorage.setItem('lb_wire_prev', JSON.stringify(rec)); } catch (e) {}
   ui.runs++;
   firstRun = false;
   if (win) { Snd.play('screech', { vol: 0.8, rate: 0.7 }); Snd.play('steam', { vol: 0.8, delay: 0.4 }); Snd.play('breath', { vol: 0.9, delay: 1.0 }); loopSet('bgm', 0.0001); loopSet('alarm', 0.0001); }
-  else { loopSet('bgm', 0.0001); setTimeout(() => { $('black').style.opacity = 1; }, 250); }
+  else {
+    ui.impact=.34+.66*g.v/P.v0;ui.shake=1.8;
+    loopSet('bgm',.0001);Snd.play('metal',{vol:1,rate:.62});
+    Snd.play('rubble',{vol:1,rate:.64});Snd.play('glass',{vol:.8,delay:.12});
+    const p=trackAt(P.len+1.5);
+    debris.burst({x:p.x,y:2.55,z:p.z},{lat:0,kind:'wall'},ui.impact);
+    sparks.emit(new THREE.Vector3(0,2,-1.4),new THREE.Vector3(0,4,2),120,14);
+  }
 }
 
 function showResult() {
@@ -235,7 +258,7 @@ function showResult() {
   const R = t.rows, u = t.unitTimes;
   const rows = [];
   if (r.win) rows.push([R.time, r.time.toFixed(1) + t.unitSec]);
-  rows.push([R.wires, r.wires + u], [R.breaks, r.breaks + u], [R.heats, r.heats + u], [R.maxT, r.maxT.toFixed(2)], [R.maxB, Math.round(r.maxB * 100) + '%']);
+  rows.push([R.wires, r.wires + u], [R.breaks, r.breaks + u], [R.falls, r.falls + u], [R.maxT, r.maxT.toFixed(2)], [R.maxB, Math.round(r.maxB * 100) + '%']);
   const b = ui.best;
   if (b) rows.push([R.best, b.win ? b.left.toFixed(1) + ' m' : b.vEnd.toFixed(0) + ' km/h']);
   const p = ui.prevRec;
@@ -248,72 +271,27 @@ function showResult() {
   }
   $('rT').innerHTML = rows.map(([a, v]) => `<tr><td>${a}</td><td class="num">${v}</td></tr>`).join('');
   $('rWhy').innerHTML = (r.win ? [] : ui.why).map(k => `<li>${t.why[k]}</li>`).join('');
-  $('black').style.opacity = 0;
 }
 
-// ---- HUD ----
-const meterT = { L: $('mTL').firstElementChild, R: $('mTR').firstElementChild }, meterH = { L: $('mHL').firstElementChild, R: $('mHR').firstElementChild };
-const stEl = { L: $('sL'), R: $('sR') }, railEl = { L: $('rL'), R: $('rR') };
-let hudLast = '';
-function stLabel(sd) {
-  const s = g[sd], t = T().status;
-  if (g.down > 0) return [t.down, '#ff4d3d'];
-  if (s.st === 'conn') { if (s.T > P.breakT) return [t.danger, '#ff4d3d']; if (s.T > 1.0) return [t.high, '#ffb547']; return [t.conn, '#a9dcff']; }
-  if (s.st === 'broken') return [t.broken, '#ff4d3d'];
-  if (s.st === 'hot') return [t.hot, '#ff8a3d'];
-  if (s.st === 'aim') return [t.aim, '#eef2f6'];
-  if (s.st === 'fire') return [t.fire, '#eef2f6'];
-  return [t.idle, 'rgba(238,242,246,.7)'];
-}
-function tensionColor(T, c) {
-  if (T > P.breakT) return c.setRGB(1, 0.25, 0.18);
-  if (T > 1.0) return c.setRGB(1, 0.75, 0.25);
-  if (T > 0.7) return c.setRGB(0.75, 0.92, 1);
-  return c.setRGB(0.6, 0.78, 1);
-}
-function updateHud() {
-  const kmh = g.v * 3.6, left = Math.max(0, P.len - g.s);
-  $('hSpd').textContent = kmh.toFixed(0);
-  const dd = $('hDist'); dd.textContent = left.toFixed(0) + ' m'; dd.classList.toggle('warn', left < 100);
-  $('hProg').style.width = (g.s / P.len * 100).toFixed(1) + '%';
-  for (const sd of ['L', 'R']) {
-    const s = g[sd];
-    meterT[sd].style.height = (Math.min(1.3, s.T) / 1.3 * 100).toFixed(1) + '%';
-    meterT[sd].style.background = s.T > P.breakT ? '#ff4d3d' : s.T > 1.0 ? '#ffb547' : '#a9dcff';
-    meterH[sd].style.height = s.H.toFixed(1) + '%';
-    const [lab, col] = stLabel(sd);
-    if (stEl[sd].textContent !== lab) stEl[sd].textContent = lab;
-    stEl[sd].style.color = col;
-    // 先 60m のレールの有無（上が先）
-    let html = '';
-    for (const [a, b] of window.__RAILS[sd]) {
-      const y0 = Math.max(0, a - g.s), y1 = Math.min(60, b - g.s);
-      if (y1 <= 0 || y0 >= 60) continue;
-      html += `<i style="bottom:${(y0 / 60 * 100).toFixed(1)}%;height:${((y1 - y0) / 60 * 100).toFixed(1)}%"></i>`;
-    }
-    if (railEl[sd]._h !== html) { railEl[sd].innerHTML = html; railEl[sd]._h = html; }
+function updateHud(){
+  const left=P.len-g.s;
+  $('hSpd').textContent=String(g.v ? Math.max(1,Math.round(g.v*3.6)) : 0);
+  $('hDist').textContent=left.toFixed(0)+' m';
+  $('hDist').classList.toggle('warn',left<100);
+  $('hProg').style.width=(g.s/P.len*100)+'%';
+  $('warnflash').style.boxShadow='inset 0 0 55px rgba(255,60,30,'+ui.flash+')';
+  const el=$('tut');
+  el.hidden=!(ui.tutorial && mode==='play' && g.time<3.5);
+  if(el.hidden)return;
+  const list=choices(g,false,camera.aspect);
+  const target=list.find(t=>t.a.id===ui.example && t.depth<108)||list[0];
+  if(target)ui.example=target.a.id;
+  const hand=$('finger');
+  hand.hidden=!target;
+  if(target){
+    const pt=new THREE.Vector3(target.a.x,target.y,target.a.z).applyMatrix4(worldG.matrixWorld).project(camera);
+    hand.style.left=(1+pt.x)*50+'%';hand.style.top=(1-pt.y)*50+'%';
   }
-  const b = $('bN'); b.style.left = (50 + g.B * 50).toFixed(1) + '%';
-  $('bal').classList.toggle('warn', Math.abs(g.B) >= P.balWarn);
-  $('warnflash').style.boxShadow = `inset 0 0 ${60 + ui.flash * 80}px ${ui.flash * 40}px rgba(255,60,40,${(ui.flash * 0.55).toFixed(2)})`;
-}
-
-// チュートリアル（最初の1回だけ・実際に操作したら次へ）
-function updateTut(dt) {
-  const el = $('tut');
-  if (ui.tutStep < 0 || ui.tutStep > 3 || mode !== 'play') { el.hidden = true; return; }
-  const pc = !matchMedia('(pointer:coarse)').matches;
-  const txt = (pc ? T().tutPc : T().tut)[ui.tutStep];
-  const side = ui.tutStep === 0 || ui.tutStep === 1 ? 'L' : ui.tutStep === 2 ? 'R' : 'B';
-  el.hidden = false;
-  const hand = '<span class="hand"></span>';
-  const html = side === 'L' ? hand + txt : side === 'R' ? txt + hand : hand + txt + hand;
-  if (el._h !== html) { el.innerHTML = html; el._h = html; el.style.textAlign = side === 'L' ? 'left' : side === 'R' ? 'right' : 'center'; el.style.padding = '0 18px'; }
-  const L = g.L.st === 'conn', R = g.R.st === 'conn';
-  if (ui.tutStep === 0) { ui.tutHold = L ? ui.tutHold + dt : 0; if (ui.tutHold > 0.7) { ui.tutStep = 1; ui.tutHold = 0; } }
-  else if (ui.tutStep === 1) { if (!L && g.L.st !== 'fire') { ui.tutStep = 2; } }
-  else if (ui.tutStep === 2) { ui.tutHold = R ? ui.tutHold + dt : 0; if (ui.tutHold > 0.7) { ui.tutStep = 3; ui.tutHold = 0; } }
-  else if (ui.tutStep === 3) { ui.tutHold = L && R ? ui.tutHold + dt : 0; if (ui.tutHold > 0.6) { ui.tutStep = 4; try { localStorage.setItem('lb_tut', '1'); } catch (e) {} } }
 }
 
 // ---- 毎フレーム ----
@@ -328,19 +306,22 @@ function placeWorld(s) {
   const c = Math.cos(tk.th), sn = Math.sin(tk.th);
   // R(th) * P を引く
   worldG.position.set(-(tk.x * c + tk.z * sn), 0, -(-tk.x * sn + tk.z * c));
-  // 終端より先の街は見えたままでよい。トンネルの中は暗く
-  const inT = s > 556 && s < 642 ? 1 : 0;
-  const k = THREE.MathUtils.smootherstep(Math.min(Math.abs(s - 560), Math.abs(s - 640)), 0, 8);
-  const dark = inT ? 1 - (1 - k) * 0 : 0;
-  hemi.intensity = 0.9 - 0.55 * (inT ? Math.min(1, k + 0.4) : 0);
-  sun.intensity = inT ? 0.35 : 2.6;
+  worldG.updateWorldMatrix(false,false);
+  const shadow=Math.pow(Math.max(0,Math.cos(s*Math.PI/28)),4);
+  sun.intensity=3.25-shadow*1.4;
+  hemi.intensity=1.35-.25*shadow;
 }
 
 function heroPose(dt) {
   if (!rig) return;
   const p = rig.st;
-  const effL = g.L.eff, effR = g.R.eff;
-  const TL = g.L.st === 'conn' ? g.L.T : 0, TR = g.R.st === 'conn' ? g.R.T : 0;
+  const effL=Math.min(1,g.pull.L),effR=Math.min(1,g.pull.R);
+  let TL=0,TR=0;
+  for(const w of g.wires){
+    const reach=w.age<.23?1:Math.min(1,.48+w.T*.65);
+    if(w.side==='L')TL=Math.max(TL,reach);else TR=Math.max(TR,reach);
+    p['aim'+w.side.toLowerCase()]=THREE.MathUtils.clamp((w.y-6)/9,-.6,1);
+  }
   const strain = Math.max(TL, TR);
   const lerp = (a, b, k) => a + (b - a) * Math.min(1, k * dt);
   const ending = mode === 'end' || mode === 'result';
@@ -353,7 +334,7 @@ function heroPose(dt) {
   p.roll = lerp(p.roll, g.B * 1.0, 6);
   p.twist = lerp(p.twist, (TR - TL) * 0.8, 6);
   p.shake = lerp(p.shake, mode === 'play' ? Math.max(0, strain - 0.75) * 2.4 + (g.v / P.v0) * 0.2 : 0, 8);
-  p.kneel = lerp(p.kneel, g.down > 0 ? 1 : 0, g.down > 0 ? 9 : 3);
+  p.kneel=lerp(p.kneel,ending&&!ui.win?1:0,9);
   p.breath = ending ? 3 * relax : 1;
   p.relax = relax;
   for (const sd of ['L', 'R']) {
@@ -363,57 +344,53 @@ function heroPose(dt) {
   rig.apply(p, clock);
 }
 
-function wires(dt) {
-  if (!exo) return;
-  for (const sd of ['L', 'R']) {
-    const s = g[sd], w = sd === 'L' ? wireL : wireR, k = sd.toLowerCase();
-    exo.ports[k].getWorldPosition(v3);
-    const shoe = shoes[sd];
-    const target = v4.copy(SHOE(sd)).applyMatrix4(trainG.matrixWorld);
-    shoe.g.position.copy(SHOE(sd));
-    const conn = s.st === 'conn', firing = s.st === 'fire';
-    shoe.g.visible = conn || firing || (clock - ui.snapT[sd] < 0.5);
-    shoe.body.material.emissive.setRGB(conn ? 0.3 + s.T * 0.6 : 0, conn ? 0.12 + s.T * 0.2 : 0, 0);
-    if (firing) { ui.wireT[sd] = Math.min(1, s.t / P.fireTime); }
-    const relAge = ui.relT && ui.relT[sd] != null ? clock - ui.relT[sd] : 9;
-    const snapAge = clock - ui.snapT[sd];
-    if (conn && (mode === 'end' || mode === 'result') && ui.win) {
-      // 止まった後: ワイヤーが緩む
-      const k = Math.min(1, ui.endT / 0.8);
-      w.update(v3, target, { reach: 1, sag: 0.05 + 0.6 * k, amp: 0, t: clock, color: col.setRGB(0.7, 0.8, 0.95), glowA: 0.12 * (1 - k), width: 0.016 }, camera.position);
-    } else if (conn) {
-      const Tn = s.T;
-      w.update(v3, target, { reach: 1, sag: 0.55 * Math.max(0, 1 - Tn) ** 1.5 + 0.02, amp: Math.max(0, Tn - 0.9) * 0.05 + (Tn > P.breakT ? 0.02 : 0), t: clock, color: tensionColor(Tn, col), glowA: 0.18 + Math.max(0, Tn - 0.6) * 0.5, width: 0.016 }, camera.position);
-      // 火花（制動シューがレールを削る）
-      if (mode === 'play' && Math.random() < 0.6 + s.eff) {
-        const sp = target.clone(); sparks.emit(sp, new THREE.Vector3((sd === 'L' ? 1 : -1) * 0.5, 1.2, 4 + g.v * 0.08), 1 + Math.round(s.eff * 3 * (g.v / P.v0 + 0.2)), 2.4);
-      }
-    } else if (firing) {
-      w.update(v3, target, { reach: ui.wireT[sd], sag: 0.05, amp: 0, t: clock, color: col.setRGB(0.85, 0.9, 1), glowA: 0.2 }, camera.position);
-    } else if (snapAge < 0.7) {
-      // 切れたワイヤーが巻き戻る
-      const r = Math.max(0, 0.55 - snapAge * 0.8);
-      w.update(v3, target, { reach: r, sag: 0.3, whip: 0.5 * (1 - snapAge), t: clock, color: col.setRGB(1, 0.3, 0.2), glowA: 0.3 }, camera.position);
-    } else if (relAge < 0.25) {
-      w.update(v3, target, { reach: Math.max(0, 1 - relAge * 4), sag: 0.6, t: clock, color: col.setRGB(0.75, 0.8, 0.9), glowA: 0.1 }, camera.position);
-    } else w.grp.visible = false;
-    // 熱: 巻き取り装置の輪が赤くなる・蒸気
-    const H = s.H / 100;
-    exo.rings[k].material.color.setRGB(0.2 + H * 1.0, 0.08 + H * 0.35 * (1 - H), 0.04);
-    exo.reels[k].rotation.x += (conn ? 6 + s.T * 10 : s.st === 'fire' ? 20 : 0.5) * dt;
-    if ((s.H > 62 || s.st === 'hot') && Math.random() < (s.st === 'hot' ? 0.6 : 0.15 + H * 0.2)) steam.emit(v3.clone(), new THREE.Vector3((sd === 'L' ? -1 : 1) * 0.4, 0.8, 1.2 + g.v * 0.02), 1);
+function wires(dt){
+  let index=0;
+  function draw(w,recoil){
+    const {line,tip}=pool[index++];
+    const a=port(w),b=endPoint(w);
+    const launch=Math.min(1,w.age/w.flight);
+    const reach=recoil===null?launch:.42*(1-recoil)**2;
+    const hot=Math.max(0,(w.T-.8)*4);
+    if(recoil===null && w.T){
+      const wear=(g.damage[w.id]||0)/targets[w.id].hp;
+      W.stress(w.id,Math.floor(4*wear));
+      if(wear>.55 && Math.random()<dt*14)sparks.emit(b,new THREE.Vector3(0,0,g.v),6,4);
+    }
+    col.set(0x7eb2ba).lerp(amberWire,Math.min(1,w.T*.86));
+    if(hot>0)col.lerp(hotWire,hot);
+    line.update(a,b,{reach,sag:recoil===null ? .14+(1-w.T)*.45:.03,
+      amp:.012+hot*.045,t:clock+w.serial,width:.026,glowA:.92,color:col,
+      whip:recoil===null?0:1.4*(1-recoil)},camera.position);
+    tip.visible=recoil===null;
+    tip.position.lerpVectors(a,b,reach);
+    tip.scale.setScalar(Math.max(.15,tip.position.distanceTo(camera.position)*.019));
+    if(recoil===null && hot>.2 && Math.random()<dt*18)
+      sparks.emit(a,new THREE.Vector3(0,.5,2),3,1.4);
+  }
+  if(exo && mode==='play'){
+    for(const w of g.wires)draw(w,null);
+    tails=tails.filter(t=>clock-t.at<.42);
+    for(const t of tails) draw(t.w,(clock-t.at)/.42);
+  }
+  for(;index<pool.length;index++){pool[index].line.grp.visible=false;pool[index].tip.visible=false;}
+  if(!exo)return;
+  for(const side of ['L','R']){
+    const k=side.toLowerCase(),load=Math.min(1,g.pull[side]);
+    exo.rings[k].material.color.setRGB(1,.45-load*.36,.04);
+    exo.reels[k].rotation.y+=dt*load*18;
   }
 }
 
-function sounds() {
+function sounds(dt) {
   if (!Snd.ctx) return;
   const sp = vVis / P.v0;
   loopSet('run', 0.06 + sp * 0.38, 0.55 + sp * 0.8);
   loopSet('wind', 0.04 + sp * 0.3, 0.8 + sp * 0.4);
   const playing = mode === 'play';
   for (const sd of ['L', 'R']) {
-    const s = g[sd];
-    loopSet('motor' + sd, playing && s.st === 'conn' ? 0.12 + s.T * 0.28 : 0.0001, 0.7 + s.T * 0.9);
+    const tension=Math.min(1,g.pull[sd]);
+    loopSet('motor'+sd,playing?tension*.28:.0001,.72+tension*.7);
   }
   const left = P.len - g.s;
   loopSet('alarm', playing && left < 100 ? 0.35 : 0.0001);
@@ -423,49 +400,46 @@ function sounds() {
   loopSet('drone', mode === 'title' || mode === 'how' ? 0.22 : 0.12);
   // 心拍（終盤・速いほど速く）
   if (playing && left < 360) {
-    ui.beatT -= 1 / 60;
+    ui.beatT -= dt;
     if (ui.beatT <= 0) { Snd.play('heart', { vol: 0.35 + (360 - left) / 360 * 0.4, jitter: 0 }); ui.beatT = 0.9 - (360 - left) / 360 * 0.45; }
   }
 }
 
 function cameraUpdate(dt) {
-  const kmh = vVis * 3.6;
-  let fov = 66 + (vVis / P.v0) * 8;
-  let pos = v3.set(0 + g.B * 0.3, 4.95, 4.25), look = v4.set(0 + g.B * 0.2, 3.95, -8);
-  let snapCam = false;
-  if (mode === 'title' || mode === 'how' || mode === 'load') {
-    const a = clock * 0.12;
-    pos.set(Math.sin(a) * 3.2 + 2.2, 4.4, -1.2 + Math.cos(a) * 0.8); look.set(0, 4.1, 1.9); fov = 50;
-  } else if (mode === 'intro') {
-    const t = ui.introT, L = ui.introLen;
-    const tail = L - t;
-    if (L > 2 && t < 1.2) {           // 1. 夕暮れの街を走る列車を横から
-      pos.set(-9.5 + t * 1.5, 5.2 - t * 0.6, -22 + t * 9); look.set(0, 2.9, 3 + t * 2); fov = 44; snapCam = true;
-    } else if (L > 2 && t < 2.0) {    // 2. ブーツが固定される
-      pos.set(0.75, 3.45, 0.7); look.set(0, 3.15, 1.85); fov = 36; snapCam = true;
-    } else if (L > 2 && t < 2.7) {    // 3. 背中の装置が起動
-      pos.set(1.1, 4.75, 3.7); look.set(0, 4.35, 2.0); fov = 40; snapCam = true;
-    } else if (L > 2 && t < 3.6) {    // 4. 表情
-      pos.set(0.28, 4.72, 0.75); look.set(0, 4.66, 1.8); fov = 32; snapCam = true;
-    } else {                          // 5. 背後へ回り込む
-      const k = THREE.MathUtils.smootherstep(1 - tail / Math.min(1.0, L), 0, 1);
-      pos.set(0.4 * (1 - k), 4.7 + (4.95 - 4.7) * k, 0.9 + (4.25 - 0.9) * k); look.set(0, 4.5 - 0.55 * k, 1.8 - 9.8 * k); fov = 40 + 34 * k;
-      if (t >= (L > 2 ? 3.6 : 0) && t < (L > 2 ? 3.65 : 0.05)) snapCam = true;
+  let fov=view.fov;
+  const pos=v3.set(0,view.y,view.z),look=v4.set(0,view.y-10*Math.tan(view.pitch),view.z+10);
+  let snapCam=mode==='play';
+  if(mode==='title'||mode==='how'||mode==='load'){
+    pos.set(1.65+Math.sin(clock*.28)*.55,5.55,-.86);look.set(0,5.24,1.8);fov=46;
+  }else if(mode==='intro'){
+    const t=ui.introT,L=ui.introLen;
+    snapCam=true;
+    if(L>2 && t<1.65){
+      pos.set(-4.85,3.3+t*.9,-9+t*3);look.set(0,3.05,3);fov=53;
+    }else if(L>2 && t<2.8){
+      pos.set(.75,5.38,.55);look.set(.25,5.34,1.8);fov=42;
+    }else{
+      const k=THREE.MathUtils.smootherstep(L-t,0,L>2?1.8:L);
+      pos.lerp(new THREE.Vector3(.46,5.97,.43),k);look.lerp(new THREE.Vector3(0,5.64,1.85),k);fov-=24*k;
     }
-  } else if (mode === 'end' || mode === 'result') {
-    const t = ui.endT;
-    if (ui.win) { const a = Math.min(1, t / 3.5); pos.set(3.6 - a * 0.6, 4.5 - a * 0.2, 0.4 + a * 1.2); look.set(0, 4.3, 1.9); fov = 40; }
-    else { pos.set(0, 4.95, 4.25); look.set(0, 3.95, -8); }
+  }else if(mode==='end'||mode==='result'){
+    const t=ui.endT;
+    if(ui.win){pos.set(2.65-Math.min(1,t*.29),5.85,-.15);look.set(0,5.3,1.95);fov=44;}
+    else{
+      snapCam=true;
+      pos.set(5.65,4.45+t*.34,3.7+Math.min(t,2)*1.35);
+      look.set(0,2.88,.1);fov=68;
+    }
   }
   if (window.lb && lb.cam) { pos.fromArray(lb.cam.pos); look.fromArray(lb.cam.look); fov = lb.cam.fov || 40; snapCam = true; }
   // 速さの揺れ・衝撃
-  const sh = Math.min(1, ui.shake) * 0.08 + (mode === 'play' ? (vVis / P.v0) * 0.012 : 0);
+  const sh = paused ? 0 : Math.min(1, ui.shake) * 0.08 + (mode === 'play' ? (vVis / P.v0) * 0.012 : 0);
   pos.x += (Math.random() - 0.5) * sh; pos.y += (Math.random() - 0.5) * sh;
   ui.shake = Math.max(0, ui.shake - dt * 2.5);
   if (snapCam) { curPos.copy(pos); curLook.copy(look); }
   else { curPos.lerp(pos, Math.min(1, dt * 6)); curLook.lerp(look, Math.min(1, dt * 6)); }
   camera.position.copy(curPos); camera.lookAt(curLook);
-  if (mode === 'play') camera.rotateZ(-g.B * 0.05);
+  camera.updateMatrixWorld(true);
   camera.fov += (fov - camera.fov) * Math.min(1, snapCam ? 1 : dt * 4);
   camera.updateProjectionMatrix();
 }
@@ -482,6 +456,13 @@ function cine() {
   } else { $('cBig').textContent = '1200 m'; $('cTag').textContent = 'EMERGENCY BRAKE'; }
 }
 
+function simulate(){
+  if(autoPlay)botInput();
+  step(g);
+  onEvents(g.ev);
+  g.ev.length=0;
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
   let dt = Math.min(0.1, (now - last) / 1000); last = now;
@@ -493,39 +474,49 @@ function frame(now) {
   if (mode === 'intro') {
     ui.introT += dt;
     sVis += P.v0 * dt; vVis = P.v0;
-    if (ui.introT >= ui.introLen) { mode = 'play'; sVis = 0; acc = 0; $('cine').hidden = true; }
+    if(ui.introT>=ui.introLen){
+      mode='play';sVis=0;acc=0;$('cine').hidden=true;
+      $('hint').textContent=T().tut;
+      try{localStorage.setItem('lb_wire_tut','1');}catch(e){}
+    }
     if (H && deck.userData.clamps) { const k = ui.introT > 1.3 ? 1 : 0; deck.userData.clamps.forEach((c, i) => { if (i % 2 === 1) c.visible = k > 0; }); }
   } else if (mode === 'play') {
     acc += dt;
     let n = 0;
     while (acc >= DT && n < 6 && mode === 'play') {
-      if (BOT) botInput();
-      step(g, input); onEvents(g.ev); acc -= DT; n++;
+      simulate(); acc -= DT; n++;
     }
-    if (stepReq) { while (stepReq-- > 0 && mode === 'play') { step(g, input); onEvents(g.ev); } stepReq = 0; }
+    while(stepReq>0 && mode==='play'){simulate();stepReq--;}
+    stepReq=0;
     sVis = g.s; vVis = g.v;
     ui.flash = Math.max(0, ui.flash - dt * 1.6);
-    if (Math.abs(g.B) >= P.balWarn) ui.flash = Math.max(ui.flash, 0.25 + 0.15 * Math.sin(clock * 12));
     if (P.len - g.s < 100) ui.flash = Math.max(ui.flash, 0.2 + 0.2 * Math.sin(clock * 9));
-    updateTut(dt);
   } else if (mode === 'end') {
     ui.endT += dt;
-    if (ui.win) { vVis = 0; if (ui.endT < 2.5 && Math.random() < 0.5) steam.emit(exo.ports.l.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(-0.3, 0.6, 0.5)), steam.emit(exo.ports.r.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0.3, 0.6, 0.5)); }
-    else { sVis += vVis * dt; }
-    if (ui.endT > (ui.win ? 3.6 : 1.6)) showResult();
+    if (ui.win) { vVis = 0; if (exo && ui.endT < 2.5 && Math.random() < 0.5) steam.emit(exo.ports.l.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(-0.3, 0.6, 0.5)), steam.emit(exo.ports.r.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0.3, 0.6, 0.5)); }
+    else {
+      vVis=0;
+      const t=ui.endT,e=ui.impact;
+      const lift=Math.max(0,4.5*e*t-4.905*t*t);
+      W.barrier.rotation.x=-e*(.13+.08*Math.sin(t*10)*Math.exp(-t*2));
+      trainG.position.set(.38*lift,lift,.96*e*(1-Math.exp(-6*t)));
+      trainG.rotation.set(.12*lift,.085*e*Math.sin(t*4)*Math.exp(-t),-.19*lift);
+    }
+    if (ui.endT > (ui.win ? 3.6 : 2.55)) showResult();
   } else if (mode === 'title' || mode === 'how') {
     sVis += P.v0 * dt * 0.55; vVis = P.v0 * 0.55;
     if (sVis > 500) sVis = -500;
-  } else if (mode === 'result') { ui.endT += dt; if (!ui.win) { vVis = 0; } }
+  } else if (mode === 'result') {  if (!ui.win) { vVis = 0; } }
 
   placeWorld(sVis);
   // 車体の振動・救助ユニットの傾き
   const sp = vVis / P.v0;
   train.position.y = (Math.random() - 0.5) * 0.012 * sp;
   unitG.rotation.z = -(mode === 'play' ? g.B : 0) * 0.07;
-  for (const w of train.userData.wheels) w.rotation.x -= vVis * dt / 0.43;
-  // 予告の矢印の点滅
-  for (const wl of W.warnLights) wl.m.visible = Math.sin(clock * 10 - wl.k) > -0.2;
+  // 真上から見えない台車と車輪の描画を省く
+  train.userData.chassis.visible=mode!=='play';
+  if(train.userData.chassis.visible)for (const w of train.userData.wheels) w.rotation.x -= vVis * dt / 0.43;
+  ui.fragments=debris.update(dt);
   hairU.wind.value = 0.3 + sp * 0.9;
 
   heroPose(dt);
@@ -537,9 +528,17 @@ function frame(now) {
   rain.lines.position.copy(camera.position).setY(0); rain.lines.position.z = camera.position.z - 2;
   if (mode === 'play' || mode === 'end') updateHud();
   cine();
-  sounds();
+  sounds(dt);
   // 重い時は解像度を下げる（ゲームの計算は変わらない）
-  if (frameMs > 40 && pr > 0.8) { lowTime += dt; if (lowTime > 1.2) { pr = Math.max(0.8, pr - 0.15); renderer.setPixelRatio(pr); lowTime = 0; } } else lowTime = 0;
+  lowTime=frameMs>33 ? lowTime+dt : 0;
+  if(lowTime>1.2){
+    if(mobile && renderer.shadowMap.enabled)renderer.shadowMap.enabled=false;
+    else if(pr>.8){
+      pr=Math.max(.8,pr-.15);
+      renderer.setPixelRatio(pr);
+    }
+    lowTime=0;
+  }
   resize();
   renderer.render(scene, camera);
 }
@@ -554,23 +553,18 @@ function resize() {
 }
 if (window.visualViewport) visualViewport.addEventListener('resize', () => { lastW = 0; });
 
-// 検査用の操作する bot（?bot=1）: 張力が黄色に入ったら離して、熱を見て押し直す
-const botMem = { L: false, R: false };
-function botInput() {
-  for (const sd of ['L', 'R']) {
-    const s = g[sd];
-    if (s.st === 'conn') { if (s.T >= 1.05 || s.H >= 80 || (Math.abs(g.B) > 0.5 && Math.sign(g.B) === (sd === 'R' ? 1 : -1))) botMem[sd] = false; }
-    else if (s.st === 'idle' || s.st === 'aim' || s.st === 'fire') botMem[sd] = s.H <= 50;
-    else botMem[sd] = false;
-  }
-  input.L = botMem.L; input.R = botMem.R;
+function botInput(){
+  if(g.time<ui.nextShot)return;
+  const list=choices(g,false,camera.aspect);
+  const q=list.find(o=>!g.wires.some(w=>w.id===o.a.id))||list[0];
+  if(q)shoot(q.hit);
+  ui.nextShot=g.time+(q ? .36 : .08);
 }
 
 // ---- 読み込み ----
 const bar = $('loadBar');
 let loaded = 0;
 function prog(k) { loaded = Math.max(loaded, k); bar.style.width = (loaded * 100).toFixed(0) + '%'; }
-window.__RAILS = RAILS;
 applyLang(); applyMute();
 requestAnimationFrame(frame);
 const failSafe = setTimeout(() => toTitle(), 12000);
@@ -597,11 +591,12 @@ function toTitle() {
 
 // 検査の窓口
 window.lb = {
-  get mode() { return mode; }, get g() { return g; }, input, P,
-  dbg: { pause(v = true) { paused = v; }, step(n = 1) { stepReq += n; } },
+  get mode() { return mode; }, get g() { return g; }, P,
+  dbg: { bot(v) { autoPlay=!!v; }, pause(v = true) { paused = v; }, step(n = 1) { stepReq += n; } },
   start() { $('bStart').click(); },
   skipHow() { howShown = true; },
-  sideOf(x) { return x < innerWidth / 2 ? 'L' : 'R'; },
+  aim, targets, get lift(){return trainG.position.y;},get fragments(){return ui.fragments;}, get recoil(){return tails.length;},
+  get perf(){return {ms:frameMs,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,pr};},
   heroOk() { return !!rig; },
   forceEnd(win) { if (mode === 'play') { if (win) { g.v = 0; g.over = true; g.win = true; g.endTime = g.time; finishRun(true); } else { g.s = P.len; g.over = true; g.win = false; g.endTime = g.time; finishRun(false); } } },
   fastIntro() { ui.introT = ui.introLen - 0.02; sVis = -0.02 * P.v0; },

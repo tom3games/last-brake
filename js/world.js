@@ -1,31 +1,7 @@
-// 夕暮れの海上都市・高架・制動レール・列車。線路は d（m）で表す。列車の先頭は d = s。
-import * as THREE from 'three';
-import { RAILS, CURVE_DIR } from './core.js';
-
-// ---- 線路の形（760〜1040 で右へ曲がる） ----
-const D0 = -900, D1 = 1700, TURN = 0.46 * CURVE_DIR;
-const N = D1 - D0 + 1;
-const PX = new Float32Array(N), PZ = new Float32Array(N), TH = new Float32Array(N);
-(() => {
-  let x = 0, z = 0;
-  for (let i = 0; i < N; i++) {
-    const d = D0 + i;
-    const u = Math.min(1, Math.max(0, (d - 760) / 280));
-    const th = TURN * (1 - Math.cos(Math.PI * u)) / 2;
-    TH[i] = th; PX[i] = x; PZ[i] = z;
-    x += Math.sin(th); z -= Math.cos(th);
-  }
-  // d = 0 を原点にそろえる
-  const i0 = -D0, ox = PX[i0], oz = PZ[i0];
-  for (let i = 0; i < N; i++) { PX[i] -= ox; PZ[i] -= oz; }
-})();
-export function trackAt(d, out = {}) {
-  const f = Math.min(N - 1.001, Math.max(0, d - D0)), i = Math.floor(f), t = f - i;
-  out.x = PX[i] + (PX[i + 1] - PX[i]) * t;
-  out.z = PZ[i] + (PZ[i + 1] - PZ[i]) * t;
-  out.th = TH[i] + (TH[i + 1] - TH[i]) * t;
-  return out;
-}
+import * as THREE from "three";
+import { trackAt, targets } from "./targets.js";
+export { trackAt };
+const D0=-900, D1=1700;
 const _t = {};
 export function pointAt(d, lat, y, v = new THREE.Vector3()) {
   trackAt(d, _t);
@@ -74,19 +50,22 @@ export function makeSky() {
   const g = new THREE.SphereGeometry(3000, 32, 16);
   const m = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { sunDir: { value: new THREE.Vector3(-0.35, 0.05, -1).normalize() } },
+    uniforms: { sunDir: { value: new THREE.Vector3(-0.058, 0.19, 1).normalize() } },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }',
     fragmentShader: `varying vec3 vD; uniform vec3 sunDir;
       void main(){
         float h = vD.y;
         vec3 top = vec3(0.10,0.11,0.22), mid = vec3(0.42,0.24,0.32), hor = vec3(0.98,0.55,0.30), low = vec3(0.20,0.14,0.18);
         vec3 c = h > 0.0 ? mix(mix(hor, mid, smoothstep(0.0,0.18,h)), top, smoothstep(0.15,0.75,h)) : mix(hor*0.7, low, smoothstep(0.0,0.2,-h));
-        float s = max(dot(vD, sunDir), 0.0);
+        float s = max(dot(normalize(vD), sunDir), 0.0);
         c += vec3(1.0,0.62,0.32) * pow(s, 12.0) * 0.55 + vec3(1.0,0.85,0.6) * pow(s, 400.0) * 3.0;
         // 雨上がりの雲の帯
         float band = smoothstep(0.02,0.06,h) * (1.0 - smoothstep(0.08,0.2,h));
         c = mix(c, vec3(0.30,0.20,0.26), band * 0.35 * (0.6 + 0.4*sin(vD.x*14.0 + vD.z*9.0)));
+        c+=vec3(1.,.76,.46)*smoothstep(.9994,.9998,s)*2.;
         gl_FragColor = vec4(c,1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
   const mesh = new THREE.Mesh(g, m);
@@ -118,7 +97,7 @@ export function makeWorld(renderer, quality) {
   for (const s of [-1, 1]) {
     root.add(new THREE.Mesh(sweep([[s * 6.4, -1.6], [s * 6.5, 0.9], [s * 6.3, 1.0], [s * 6.2, 0]].map(p => s < 0 ? p : p).sort(() => 0), D0 + 20, D1 - 20, 4), conc));
   }
-  // 走行レール（列車用）2本×2
+  // 走行レール
   for (const lat of [-0.75, 0.75]) root.add(new THREE.Mesh(sweep([[lat - 0.04, 0], [lat - 0.04, 0.16], [lat + 0.04, 0.16], [lat + 0.04, 0]], D0 + 20, D1 - 20, 4), steel));
   // 枕木は帯状の模様
   const sleeperTex = canvasTex(64, 64, (x, w, h) => { x.fillStyle = '#3b3a3e'; x.fillRect(0, 0, w, h); x.fillStyle = '#56545a'; x.fillRect(0, 0, w, 22); }, {});
@@ -134,98 +113,20 @@ export function makeWorld(renderer, quality) {
   piers.forEach((d, i) => { pointAt(d, 0, -13.5, v); m4.compose(v, q.identity(), sc); pierI.setMatrixAt(i, m4); });
   root.add(pierI);
 
-  // 制動レール（左右）: 柱の上の溝付きの梁。区間ごとに作り、切れ目に端止めと予告の灯
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.28, metalness: 0.85, side: THREE.DoubleSide });
-  const slotMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.6, emissive: 0x2a7ab8, emissiveIntensity: 0.35, side: THREE.DoubleSide });
   const stripeTex = canvasTex(64, 64, (x, w, h) => { x.fillStyle = '#f2c31a'; x.fillRect(0, 0, w, h); x.fillStyle = '#141414'; for (let i = -2; i < 4; i++) { x.beginPath(); x.moveTo(i * 24, 0); x.lineTo(i * 24 + 12, 0); x.lineTo(i * 24 + 12 + h, h); x.lineTo(i * 24 + h, h); x.fill(); } });
   const stripe = new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.5 });
   const warnMat = new THREE.MeshBasicMaterial({ color: 0xff3b2a });
-  const startMat = new THREE.MeshBasicMaterial({ color: 0x9fd8ff });
-  const RAIL_LAT = 4.6, RAIL_Y = 3.7;
-  const postG = new THREE.BoxGeometry(0.28, RAIL_Y + 0.2, 0.28);
-  const postPos = [];
-  const endG = new THREE.BoxGeometry(0.7, 0.75, 1.2);
-  const chevG = new THREE.PlaneGeometry(0.9, 0.9);
-  const chevTex = canvasTex(64, 64, (x, w, h) => { x.clearRect(0, 0, w, h); x.strokeStyle = '#fff'; x.lineWidth = 9; x.beginPath(); x.moveTo(14, 8); x.lineTo(42, 32); x.lineTo(14, 56); x.stroke(); });
-  const chevMat = new THREE.MeshBasicMaterial({ map: chevTex, color: 0xff3b2a, transparent: true, side: THREE.DoubleSide });
-  const warnLights = [];
-  for (const side of ['L', 'R']) {
-    const s = side === 'L' ? -1 : 1, lat = s * RAIL_LAT;
-    for (const [a, b] of RAILS[side]) {
-      const a2 = a === 0 ? D0 + 40 : a, b2 = b >= 1200 ? 1206 : b;
-      root.add(new THREE.Mesh(sweep([[lat - s * 0.35, RAIL_Y - 0.45], [lat - s * 0.35, RAIL_Y + 0.25], [lat + s * 0.25, RAIL_Y + 0.25], [lat + s * 0.25, RAIL_Y - 0.45], [lat - s * 0.35, RAIL_Y - 0.45]], a2, b2, 3), railMat));
-      // 溝（ほのかに光る）
-      root.add(new THREE.Mesh(sweep([[lat - s * 0.36, RAIL_Y - 0.05], [lat - s * 0.36, RAIL_Y + 0.08]], a2, b2, 3), slotMat));
-      for (let d = Math.ceil(a2 / 12) * 12; d < b2; d += 12) postPos.push([d, lat]);
-      // 端止め（黄黒）と予告の赤い矢印
-      if (b < 1200) {
-        const e = new THREE.Mesh(endG, stripe); pointAt(b2 - 0.6, lat, RAIL_Y, e.position); trackAt(b2, _t); e.rotation.y = -_t.th; root.add(e);
-        for (let k = 1; k <= 3; k++) {
-          const c = new THREE.Mesh(chevG, chevMat); pointAt(b2 - 4 - k * 5, lat - s * 0.37, RAIL_Y + 0.95, c.position);
-          trackAt(b2, _t); c.rotation.y = -_t.th + (s < 0 ? Math.PI / 2 : -Math.PI / 2); c.rotation.z = Math.PI / 2;
-          root.add(c); warnLights.push({ m: c, d: b2 - 4 - k * 5, k });
-        }
-      }
-      if (a > 0) {
-        const st = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 2.4), startMat); pointAt(a2 + 1.2, lat - s * 0.37, RAIL_Y + 0.4, st.position); trackAt(a2, _t); st.rotation.y = -_t.th; root.add(st);
-      }
-    }
-  }
-  const postI = new THREE.InstancedMesh(postG, dark, postPos.length);
-  postPos.forEach(([d, lat], i) => { pointAt(d, lat, (RAIL_Y + 0.2) / 2 - 0.2, v); trackAt(d, _t); q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -_t.th); m4.compose(v, q, sc); postI.setMatrixAt(i, m4); });
-  root.add(postI);
-
-  // 街灯（流れる照明）
-  const lampPos = [];
-  for (let d = D0 + 50; d < D1 - 50; d += 24) { lampPos.push([d, -6.6]); lampPos.push([d + 12, 6.6]); }
-  const poleG = new THREE.CylinderGeometry(0.07, 0.1, 7.5, 6);
-  const poleI = new THREE.InstancedMesh(poleG, dark, lampPos.length);
-  const headG = new THREE.BoxGeometry(0.25, 0.12, 1.4);
-  const headI = new THREE.InstancedMesh(headG, new THREE.MeshBasicMaterial({ color: 0xffe2b0 }), lampPos.length);
-  lampPos.forEach(([d, lat], i) => {
-    trackAt(d, _t); q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -_t.th);
-    pointAt(d, lat, 3.75, v); m4.compose(v, q, sc); poleI.setMatrixAt(i, m4);
-    pointAt(d, lat * 0.88, 7.45, v); m4.compose(v, q, sc); headI.setMatrixAt(i, m4);
-  });
-  root.add(poleI, headI);
-
-  // 距離の門（100m ごと・残り距離の LED）
-  const gantryMat = new THREE.MeshStandardMaterial({ color: 0x2b2d33, roughness: 0.35, metalness: 0.7 });
-  for (let d = 100; d <= 1100; d += 100) {
-    const g = new THREE.Group();
-    const left = 1200 - d;
-    const tex = canvasTex(256, 96, (x, w, h) => {
-      x.fillStyle = '#07080a'; x.fillRect(0, 0, w, h);
-      x.font = '700 64px ui-monospace,Menlo,monospace'; x.textAlign = 'center'; x.textBaseline = 'middle';
-      x.fillStyle = left <= 300 ? '#ff4a35' : '#ffb547'; x.shadowColor = x.fillStyle; x.shadowBlur = 14; x.fillText(String(left), w / 2, h / 2 + 4);
-    });
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.2), new THREE.MeshBasicMaterial({ map: tex }));
-    board.position.set(0, 9.2, 0.05);
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(15, 0.5, 0.5), gantryMat); beam.position.y = 9.9;
-    const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.4, 10, 0.4), gantryMat); p1.position.set(-7.2, 5, 0);
-    const p2 = p1.clone(); p2.position.x = 7.2;
-    g.add(board, beam, p1, p2);
-    pointAt(d, 0, 0, g.position); trackAt(d, _t); g.rotation.y = -_t.th;
-    root.add(g);
-  }
-
+  let barrier;
   // 終端（赤い境界と緩衝の壁）
   {
     const g = new THREE.Group();
     const wall = new THREE.Mesh(new THREE.BoxGeometry(12, 5, 1.6), stripe); wall.position.y = 2.5;
     const red = new THREE.Mesh(new THREE.PlaneGeometry(12.8, 0.6), warnMat); red.rotation.x = -Math.PI / 2; red.position.set(0, 0.03, -2.5);
     const lightBar = new THREE.Mesh(new THREE.BoxGeometry(12, 0.2, 0.2), warnMat); lightBar.position.set(0, 5.2, 0.85);
-    g.add(wall, red, lightBar);
-    pointAt(1200 + 3.5, 0, 0, g.position); trackAt(1200, _t); g.rotation.y = -_t.th;
+    g.add(wall, red, lightBar); barrier=g;
+    pointAt(1200 + 2.3, 0, 0, g.position); trackAt(1200, _t); g.rotation.y = -_t.th;
     root.add(g);
   }
-
-  // トンネル（560〜640）
-  const tunMat = new THREE.MeshStandardMaterial({ color: 0x3c3a3e, roughness: 0.55, side: THREE.DoubleSide });
-  const arch = []; for (let i = 0; i <= 10; i++) { const a = Math.PI * i / 10; arch.push([-Math.cos(a) * 8.2, Math.sin(a) * 9.5]); }
-  root.add(new THREE.Mesh(sweep(arch, 560, 640, 4), tunMat));
-  const tlMat = new THREE.MeshBasicMaterial({ color: 0xffd9a3 });
-  for (const lat of [-6.6, 6.6]) root.add(new THREE.Mesh(sweep([[lat, 6.3], [lat * 0.98, 6.5]], 562, 638, 2), tlMat));
 
   // 建物（instanced・窓の灯）
   const winTex = canvasTex(128, 256, (x, w, h) => {
@@ -243,8 +144,8 @@ export function makeWorld(renderer, quality) {
   const col = new THREE.Color();
   for (let i = 0; i < nB; i++) {
     const d = D0 + 100 + R() * (D1 - D0 - 200);
-    const side = R() < 0.72 ? 1 : -1;               // 左手は海が多い
-    const lat = side * (34 + Math.pow(R(), 1.6) * (side > 0 ? 340 : 160));
+    const side = R() < 0.5 ? 1 : -1;               // 左手は海が多い
+    const lat = side * (62 + Math.pow(R(), 1.6) * (side > 0 ? 340 : 160));
     const w = 14 + R() * 26, dep = 14 + R() * 26, h = 30 + Math.pow(R(), 1.8) * 190;
     pointAt(d, lat, -24, v); trackAt(d, _t); q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -_t.th + (R() - 0.5) * 0.3);
     m4.compose(v, q, new THREE.Vector3(w, h, dep)); bI.setMatrixAt(i, m4);
@@ -269,7 +170,7 @@ export function makeWorld(renderer, quality) {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0x24232a, roughness: 0.3, metalness: 0.2 }));
   ground.rotation.x = -Math.PI / 2; ground.position.set(200, -24.5, -500); ground.scale.set(900, 3000, 1); root.add(ground);
 
-  return { root, warnLights, RAIL_LAT, RAIL_Y };
+  return { root, barrier, ...structures(root,conc,dark) };
 }
 
 // ---- 列車 ----
@@ -305,6 +206,7 @@ export function makeTrain() {
   const body = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 });
   const white = new THREE.Color(0xe9ecef), grey = new THREE.Color(0x2c3036), glass = new THREE.Color(0x0b0f16);
   const cars = [];
+  const chassis=new THREE.Group();train.add(chassis);
   const L = 25, gap = 1.1;
   for (let k = 0; k < 4; k++) {
     const z0 = k === 0 ? -1.5 : k * (L + gap);
@@ -329,17 +231,17 @@ export function makeTrain() {
     });
     const mesh = new THREE.Mesh(g, body); mesh.castShadow = true; train.add(mesh);
     // 窓の中の灯（帯の内側に少し引っ込めた発光の板）
-    if (k > 0 || true) {
+    {
       const wl = new THREE.Mesh(new THREE.PlaneGeometry(k === 0 ? 14 : L - 2, 0.5), new THREE.MeshBasicMaterial({ color: 0xffe9c4 }));
-      for (const s of [-1, 1]) { const p = wl.clone(); p.position.set(s * 1.5, 0.95 + 1.95, z0 + (k === 0 ? 17 : L / 2)); p.rotation.y = s * Math.PI / 2; train.add(p); }
+      for (const s of [-1, 1]) { const p = wl.clone(); p.position.set(s * 1.645, 0.95 + 1.95, z0 + (k === 0 ? 17 : L / 2)); p.rotation.y = s * Math.PI / 2; train.add(p); }
     }
     // 台車と車輪
     const bog = new THREE.MeshStandardMaterial({ color: 0x1b1d21, roughness: 0.5, metalness: 0.7 });
     const wheelG = new THREE.CylinderGeometry(0.43, 0.43, 0.18, 18); wheelG.rotateZ(Math.PI / 2);
     for (const bz of [z0 + 4.5, z0 + L - 4.5]) {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.45, 3.4), bog); frame.position.set(0, 0.62, bz); train.add(frame);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.45, 3.4), bog); frame.position.set(0, 0.62, bz); chassis.add(frame);
       for (const wz of [-1.1, 1.1]) for (const wx of [-0.78, 0.78]) {
-        const w = new THREE.Mesh(wheelG, steelW); w.position.set(wx, 0.45, bz + wz); train.add(w); cars.push(w);
+        const w = new THREE.Mesh(wheelG, steelW); w.position.set(wx, 0.45, bz + wz); chassis.add(w); cars.push(w);
       }
     }
     // 連結部の幌
@@ -349,12 +251,30 @@ export function makeTrain() {
   const led = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.06, 0.06), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   led.position.set(0, 1.55, 1.9); train.add(led);
   for (const s of [-1, 1]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 3.2), new THREE.MeshBasicMaterial({ color: 0xbfe6ff })); l.position.set(s * 1.48, 1.7, 4.4); l.rotation.y = s * -0.32; train.add(l); }
+  // 先頭の稜線・屋根の排熱グリル・客室の窓枠
+  const trim = new THREE.MeshStandardMaterial({color:0x23303a, metalness:.7, roughness:.32});
+  const paint = new THREE.MeshStandardMaterial({color:0xe18625, metalness:.46, roughness:.26});
+  const batch=[];
+  for (const side of [-1,1]) {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(.055,.105,91),paint);
+    stripe.position.set(side*1.62,2.42,54); train.add(stripe);
+    for(let j=0;j<53;j++) batch.push([side*1.65,2.9,10+j*1.75,.06,.62,.3]);
+    for(let j=0;j<15;j++) batch.push([side*.42,4.065,10+j*.18,.47,.12,.09]);
+    const strut=new THREE.Mesh(new THREE.BoxGeometry(.14,1.56,2),trim);
+    strut.position.set(side*.82,3.4,1.85);train.add(strut);
+    const bar=new THREE.Mesh(new THREE.BoxGeometry(.09,.12,5.2),paint);
+    bar.rotation.x=-.28;bar.position.set(side*.88,3.38,4.9);train.add(bar);
+  }
+  const ribs=new THREE.InstancedMesh(new THREE.BoxGeometry(),trim,batch.length);
+  batch.forEach(([x,y,z,w,h,l],i)=>ribs.setMatrixAt(i,new THREE.Matrix4().makeScale(w,h,l).setPosition(x,y,z)));
+  train.add(ribs);
   train.userData.wheels = cars;
+  train.userData.chassis = chassis;
   return train;
 }
 const steelW = new THREE.MeshStandardMaterial({ color: 0x8c9096, roughness: 0.3, metalness: 0.95 });
 
-// 救助デッキ（先頭の上に展開した台・背中を支える柱・左右のワイヤー射出口）
+// 救助デッキ（先頭の上に展開した台と固定具）
 export function makeDeck() {
   const g = new THREE.Group();
   const plate = new THREE.MeshStandardMaterial({ color: 0x24272d, roughness: 0.3, metalness: 0.8 });
@@ -364,14 +284,22 @@ export function makeDeck() {
   const gripTex = canvasTex(64, 64, (x, w, h) => { x.fillStyle = '#2b2e34'; x.fillRect(0, 0, w, h); x.fillStyle = '#3d4149'; for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) x.fillRect(i * 8 + (j % 2) * 4, j * 8, 5, 2); });
   gripTex.repeat.set(4, 3);
   const floor = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 2.2), new THREE.MeshStandardMaterial({ map: gripTex, roughness: 0.45, metalness: 0.7 }));
-  floor.position.set(0, 0, 0); g.add(floor);
+  floor.receiveShadow=true; floor.position.set(0, 0, 0); g.add(floor);
+  // 足元の溝、締結ボルト、滑り止めのリブ
+  const grooves=new THREE.InstancedMesh(new THREE.BoxGeometry(),plate,18);
+  const bolts=new THREE.InstancedMesh(new THREE.CylinderGeometry(.027,.03,.018,6),yel,12);
+  for(let i=0;i<18;i++){
+    const x=i%2?1:-1;
+    grooves.setMatrixAt(i,new THREE.Matrix4().makeScale(.45,.015,.025).setPosition(x*.86,.084,-.94+.23*Math.floor(i/2)));
+    if(i<12)bolts.setMatrixAt(i,new THREE.Matrix4().setPosition(x*1.18,.088,-.98+.39*Math.floor(i/2)));
+  }
+  g.add(grooves,bolts);
   // 縁の黄色
   for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.18, 2.2), yel); e.position.set(s * 1.32, 0.02, 0); g.add(e); }
   // 支持の腕（列車の屋根へ）
   for (const s of [-1, 1]) {
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 3.4), plate); arm.position.set(s * 1.0, -0.55, 1.9); arm.rotation.x = 0.32; g.add(arm);
   }
-  // 背中を受ける柱（腰と背中の装置をつなぐ）
   // 腰のハーネスへ張る2本の固定索（低く・視界をふさがない）
   for (const s of [-1, 1]) {
     const a = new THREE.Vector3(s * 0.9, 0.08, 0.95), b = new THREE.Vector3(s * 0.16, 0.98, 0.12);
@@ -385,4 +313,108 @@ export function makeDeck() {
   for (const s of [-1, 1]) { const c = new THREE.Mesh(clampG, plate); c.position.set(s * 0.3, 0.12, 0.05); g.add(c); clamps.push(c); const l = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 0.12), amber); l.position.set(s * 0.3, 0.19, -0.13); g.add(l); clamps.push(l); }
   g.userData.clamps = clamps;
   return g;
+}
+
+// 質感ごとに描画を一括。壊れた部材の行列だけを変更する。
+function structures(root,concrete,iron) {
+  const glassTex=canvasTex(512,512,(x,w,h)=>{
+    const sky=x.createLinearGradient(0,0,0,h);
+    sky.addColorStop(0,'#7298b2'); sky.addColorStop(.44,'#c28572');sky.addColorStop(1,'#16273a');
+    x.fillStyle=sky;x.fillRect(0,0,w,h);
+    const random=rng(9);
+    for(let i=0;i<8;i++)for(let j=0;j<8;j++){
+      const u=i*64,v=j*64;
+      x.fillStyle=random()<.18?'#ffcd81':'rgba(12,30,51,'+(.25+random()*.6)+')';
+      x.fillRect(u,v,64,64);
+      x.fillStyle='#101924';x.fillRect(u,v,4,64);x.fillRect(u,v+49,64,15);
+      x.fillStyle='#8aa4b0';x.fillRect(u+4,v,1,49);x.fillRect(u,v+50,64,1);
+      x.fillStyle='#0e16234d';x.fillRect(u,v,64,random()*26);
+    }
+  });
+  const steelTex=canvasTex(256,512,(x,w,h)=>{
+    x.fillStyle='#163240';x.fillRect(0,0,w,h);
+    for(let j=0;j<8;j++){
+      const y=j*64;
+      x.fillStyle='#437383';x.fillRect(14,y+1,228,61);
+      x.fillStyle='#284855';x.fillRect(36,y+2,184,59);
+      x.fillStyle='#80a6b2';x.fillRect(14,y,3,64);x.fillRect(220,y,3,64);
+      for(const u of [23,229]) for(let k=0;k<4;k++){
+        x.fillStyle='#192632';x.fillRect(u,y+k*16+4,6,4);
+        x.fillStyle='#a9c0c5';x.fillRect(u,y+k*16+4,6,1);
+      }
+    }
+    for(let i=0;i<1400;i++){x.fillStyle='rgba(18,21,25,.09)';x.fillRect(Math.random()*w,Math.random()*h,1,Math.random()*30);}
+  });
+  const signTex=canvasTex(256,128,(x,w,h)=>{
+    x.fillStyle='#a8302d';x.fillRect(0,0,w,h);
+    x.strokeStyle='#ffcba5';x.lineWidth=4;x.strokeRect(6,6,w-12,h-12);
+    for(let i=0;i<3;i++){
+      x.beginPath();x.moveTo(44+i*64,34);x.lineTo(78+i*64,64);x.lineTo(44+i*64,94);
+      x.lineWidth=14;x.stroke();
+    }
+    x.fillStyle='#31182670';for(let i=0;i<h;i+=4)x.fillRect(0,i,w,1);
+  });
+  const band=canvasTex(256,64,(x,w,h)=>{
+    x.fillStyle='#ffb130';x.fillRect(0,0,w,h);x.fillStyle='#181c21';
+    for(let i=-64;i<w;i+=64){x.beginPath();x.moveTo(i,0);x.lineTo(i+24,0);x.lineTo(i+64,h);x.lineTo(i+40,h);x.fill();}
+  });
+  const materials={concrete,iron,
+    glass:new THREE.MeshStandardMaterial({map:glassTex,emissiveMap:glassTex,emissive:0xffffff,emissiveIntensity:.46,metalness:.48,roughness:.18}),
+    steel:new THREE.MeshStandardMaterial({map:steelTex,metalness:.52,roughness:.42,emissiveMap:steelTex,emissive:0x888888}),
+    trim:new THREE.MeshStandardMaterial({color:0x9ea5a6,roughness:.34,metalness:.61}),
+    band:new THREE.MeshBasicMaterial({map:band}),
+    sign:new THREE.MeshBasicMaterial({map:signTex}),
+    light:new THREE.MeshBasicMaterial({color:0x65efff}),red:new THREE.MeshBasicMaterial({color:0xff3820})};
+  const parts=targets.map(()=>[]), cube=new THREE.BoxGeometry();
+  const broken=new Set(), stressed=new Set();
+  for(const name in materials){
+    const list=[];
+    for(const a of targets)for(const b of a.boxes) if(b.mat===name) list.push({a,b});
+    const mesh=new THREE.InstancedMesh(cube,materials[name],list.length);
+    list.forEach(({a,b},i)=>{
+      const m=new THREE.Matrix4().makeRotationY(-trackAt(a.d).th);
+      m.scale(new THREE.Vector3(b.w,b.h,b.l));
+      m.setPosition(a.x+b.x*a.c-b.z*a.s,b.y,a.z+b.x*a.s+b.z*a.c);
+      mesh.setMatrixAt(i,m);
+      mesh.setColorAt(i,new THREE.Color(0xffffff));
+      parts[a.id].push({mesh,i,m,b});
+    });
+    root.add(mesh);
+  }
+  const hidden=new THREE.Matrix4().makeScale(0,0,0).setPosition(0,-200,0);
+  function set(id,down){
+    for(const {mesh,i,m} of parts[id]){
+      const a=targets[id];
+      let mat=m;
+      if(down){
+        mat=hidden;
+        if(a.kind==='tower'){
+          // 外壁が落ち、セットバックした本体だけが残る
+          mat=m.clone().scale(new THREE.Vector3(.72,1,.92));
+          mat.elements[12]+=Math.sign(a.lat)*2.5;
+        }
+      }
+      mesh.setMatrixAt(i,mat);
+      mesh.instanceMatrix.needsUpdate=true;
+    }
+    if(down) broken.add(id);
+  }
+  // 荷重が集中したら塗装と窓をくすませる。色変更は損傷の段階ごと。
+  const tint=new THREE.Color();
+  function stress(id,stage){
+    if(parts[id].stage===stage)return;
+    parts[id].stage=stage;
+    if(stage)stressed.add(id);
+    tint.setRGB(1-stage*.08,1-stage*.18,1-stage*.21);
+    for(const {mesh,i} of parts[id]){
+      mesh.setColorAt(i,tint);mesh.instanceColor.needsUpdate=true;
+    }
+  }
+  function reset(){
+    for(const id of broken)set(id,false);
+    for(const id of stressed)stress(id,0);
+    broken.clear();stressed.clear();
+  }
+  return {breakPart(id){set(id,true);},reset,stress,parts};
+
 }

@@ -137,23 +137,20 @@ export function buildExo(H, scene) {
   at('pelvis', belt, wp('pelvis').add(new THREE.Vector3(0, 0.08, 0)), new THREE.Euler(Math.PI / 2, 0, 0));
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.03), plate2);
   at('pelvis', buckle, wp('pelvis').add(new THREE.Vector3(0, 0.08, -0.125)));
-  // 背中の大型制動装置（左右の巻き取り）
-  const back = new THREE.Group();
-  const core = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.2, 6, 14), plate); core.scale.set(1.3, 1, 0.7); back.add(core);
-  const spineLine = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.16, 0.01), white); spineLine.position.set(0, 0.02, 0.062); back.add(spineLine);
-  const reels = {}, rings = {}, ports = {};
-  for (const sd of ['l', 'r']) {
-    const s = sd === 'l' ? -1 : 1;
-    const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.07, 22), plate2); reel.rotation.z = Math.PI / 2; reel.position.set(s * 0.16, 0.02, 0.02); back.add(reel);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.01, 8, 26), new THREE.MeshBasicMaterial({ color: 0x331a10 })); ring.rotation.y = Math.PI / 2; ring.position.set(s * 0.2, 0.02, 0.02); back.add(ring);
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, 0.012), amber); lamp.position.set(s * 0.07, 0.11, 0.058); back.add(lamp);
-    const port = new THREE.Object3D(); port.position.set(s * 0.23, 0.02, 0.02); back.add(port);
-    reels[sd] = reel; rings[sd] = ring; ports[sd] = port;
+  // 前腕外側のリールと手甲の射出口。ケーブルの始点はノズル先端。
+  const reels={},rings={},ports={};
+  for(const sd of ['l','r']){
+    const s=sd==='l'?-1:1;
+    const tube=new THREE.Mesh(new THREE.CylinderGeometry(.044,.057,.26,12),plate2);
+    seg('lowerarm_'+sd,'hand_'+sd,tube,{at:.83,off:new THREE.Vector3(s*.046,0,.025)});
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(.047,.008,6,16),new THREE.MeshBasicMaterial({color:0xffae39}));
+    ring.rotation.x=Math.PI/2;ring.position.y=.119;tube.add(ring);
+    const port=new THREE.Object3D();port.position.y=.14;tube.add(port);
+    const reel=new THREE.Mesh(new THREE.CylinderGeometry(.074,.074,.074,16),plate);
+    reel.position.set(0,-.045,.046);reel.rotation.x=Math.PI/2;tube.add(reel);
+    ports[sd]=port;rings[sd]=ring;reels[sd]=reel;
   }
-  // 腰へつなぐ支え
-  
-  at('spine_03', back, wp('spine_02').add(new THREE.Vector3(0, 0.05, 0.16)));
-  return { parts, reels, rings, ports, back };
+  return {parts,reels,rings,ports};
 }
 
 // ---- 体の動き ----
@@ -257,7 +254,8 @@ export function makeRig(H) {
       const s = sd === 'l' ? -1 : 1;
       const pull = sd === 'l' ? p.pullL : p.pullR, fling = sd === 'l' ? p.flingL : p.flingR;
       const sh = sd === 'l' ? shoulderL : shoulderR;
-      const base = new THREE.Vector3(sh.x + s * (0.1 + pull * 0.2), pelvis0.y + 0.12 - drop * 0.6 + pull * 0.04, sh.z - 0.32 + pull * 0.2);
+      const aim=p['aim'+sd]||0;
+      const base=new THREE.Vector3(sh.x+s*(.14+pull*.37),sh.y-drop-.34+pull*.31+aim*.23,sh.z-.24+pull*.5);
       base.x += s * fling * 0.32; base.y += fling * 0.28; base.z += fling * 0.12;
       if (p.kneel > 0) { base.lerp(new THREE.Vector3(s * 0.16, pelvis0.y - 0.25, -0.3), p.kneel * 0.8); }
       if (p.relax > 0) { base.lerp(new THREE.Vector3(sh.x + s * 0.06, pelvis0.y - 0.08, sh.z - 0.04), p.relax); }

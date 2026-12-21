@@ -1,7 +1,7 @@
 // ワイヤー（たわみ・震え・色）・火花・蒸気・雨・速さの筋
 import * as THREE from 'three';
 
-const SEG = 28;
+const SEG = 36;
 export function makeWire() {
   // カメラに向く帯。中心線の点を毎フレーム書き換える
   const pos = new Float32Array((SEG + 1) * 2 * 3);
@@ -12,7 +12,7 @@ export function makeWire() {
   const mat = new THREE.MeshBasicMaterial({ color: 0xcfe8ff, side: THREE.DoubleSide, transparent: true, opacity: 1, depthWrite: false });
   const core = new THREE.Mesh(g, mat); core.frustumCulled = false; core.renderOrder = 3;
   const glowG = g.clone(); glowG.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos.length), 3));
-  const glow = new THREE.Mesh(glowG, new THREE.MeshBasicMaterial({ color: 0x6fb8ff, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  const glow = new THREE.Mesh(glowG, new THREE.MeshBasicMaterial({ color: 0x6fb8ff, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide }));
   glow.frustumCulled = false; glow.renderOrder = 2;
   const grp = new THREE.Group(); grp.add(glow, core); grp.visible = false;
   const pts = Array.from({ length: SEG + 1 }, () => new THREE.Vector3());
@@ -23,7 +23,7 @@ export function makeWire() {
       const p = pts[i], q = pts[Math.min(SEG, i + 1)], r = pts[Math.max(0, i - 1)];
       tmp.subVectors(q, r).normalize();
       cam.subVectors(camPos, p).normalize();
-      side.crossVectors(tmp, cam).normalize().multiplyScalar(w * (0.6 + 0.4 * Math.min(1, p.distanceTo(camPos) / 6)));
+      side.crossVectors(tmp, cam).normalize().multiplyScalar(w * Math.max(.72, p.distanceTo(camPos) * .063));
       a.set([p.x + side.x, p.y + side.y, p.z + side.z, p.x - side.x, p.y - side.y, p.z - side.z], i * 6);
     }
     attr.needsUpdate = true;
@@ -34,7 +34,7 @@ export function makeWire() {
     grp.visible = reach > 0.001;
     if (!grp.visible) return;
     for (let i = 0; i <= SEG; i++) {
-      const u = (i / SEG) * reach;
+      const u = (i / SEG) ** 1.6 * reach;
       const p = pts[i].lerpVectors(a, b, u);
       p.y -= Math.sin(Math.PI * (i / SEG)) * sag * reach;
       const vib = Math.sin(t * 90 + i * 1.7) * Math.sin(Math.PI * i / SEG) * amp;
@@ -42,8 +42,8 @@ export function makeWire() {
       if (whip) { const k = i / SEG; p.y += Math.sin(t * 22 + k * 9) * whip * k; p.x += Math.cos(t * 18 + k * 7) * whip * k * 0.8; }
     }
     writeStrip(core.geometry.attributes.position, width, camPos);
-    writeStrip(glow.geometry.attributes.position, width * 4.5, camPos);
-    if (color) { core.material.color.copy(color); glow.material.color.copy(color); }
+    writeStrip(glow.geometry.attributes.position, width * 1.7, camPos);
+    if (color) { core.material.color.copy(color); glow.material.color.set(0x10161b); }
     glow.material.opacity = glowA;
   }
   return { grp, update };
@@ -83,12 +83,12 @@ export function makeSparks(max = 260) {
 }
 
 // 蒸気（柔らかい板）
-export function makeSteam(max = 40) {
+export function makeSteam(max = 40, size = .7, color = 0xffffff) {
   const tex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(235,238,242,.55)'); gr.addColorStop(1, 'rgba(235,238,242,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
   const grp = new THREE.Group();
   const items = [];
   for (let i = 0; i < max; i++) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ color, map: tex, transparent: true, depthWrite: false, opacity: 0 }));
     s.visible = false; grp.add(s); items.push({ s, life: 0, v: new THREE.Vector3() });
   }
   let head = 0;
@@ -102,9 +102,9 @@ export function makeSteam(max = 40) {
   function step(dt) {
     for (const it of items) {
       if (it.life <= 0) { it.s.visible = false; continue; }
-      it.life -= dt * 1.3;
+      it.life -= dt * (size>1 ? .72 : 1.3);
       it.s.position.addScaledVector(it.v, dt);
-      it.s.scale.setScalar(0.12 + (1 - it.life) * 0.7);
+      it.s.scale.setScalar(0.12 + (1 - it.life) * size);
       it.s.material.opacity = Math.max(0, it.life) * 0.6;
     }
   }
@@ -117,17 +117,84 @@ export function makeRain(n = 260) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const m = new THREE.LineBasicMaterial({ color: 0xcfd8e6, transparent: true, opacity: 0.28, depthWrite: false });
   const lines = new THREE.LineSegments(g, m); lines.frustumCulled = false;
-  const P = []; for (let i = 0; i < n; i++) P.push(new THREE.Vector3((Math.random() - 0.5) * 18, Math.random() * 10, -Math.random() * 40 + 8));
+  const P = []; for (let i = 0; i < n; i++) P.push(new THREE.Vector3((Math.random() - 0.5) * 18, Math.random() * 12, Math.random() * 40 - 5));
   function step(dt, speed, cam) {
     const len = 0.15 + speed * 0.012;
     for (let i = 0; i < n; i++) {
       const p = P[i];
       p.z += (speed * 0.9 + 4) * dt; p.y -= 3 * dt;
-      if (p.z > 10 || p.y < -1) { p.z = -40 + Math.random() * 6; p.y = Math.random() * 10; p.x = (Math.random() - 0.5) * 18; }
+      if (p.z > 35 || p.y < -1) { p.z = -5 + Math.random() * 4; p.y = Math.random() * 12; p.x = (Math.random() - 0.5) * 18; }
       pos.set([p.x, p.y, p.z, p.x, p.y + 0.02, p.z - len], i * 6);
     }
     g.attributes.position.needsUpdate = true;
     m.opacity = 0.08 + Math.min(0.25, speed * 0.003);
   }
   return { lines, step };
+}
+
+// 街の座標で飛ぶ破片。車両と一緒に移動させない。
+export function makeDebris(parent,small){
+  const count=small?64:128;
+  const chips=new THREE.InstancedMesh(new THREE.BoxGeometry(),
+    new THREE.MeshStandardMaterial({roughness:.65,metalness:.2}),count);
+  chips.frustumCulled=false;
+  const pieces=Array.from({length:count},()=>({obj:new THREE.Object3D(),v:new THREE.Vector3(),spin:new THREE.Vector3(),life:0}));
+  const dust=makeSteam(small?12:22,5.8,0xb89c82);
+  parent.add(chips,dust.grp);
+  let next=0;
+  chips.visible=false;
+  function piece(p,size,v,color,spin=6){
+    chips.visible=true;
+    const i=next++%count, it=pieces[i];
+    it.obj.position.copy(p);it.obj.scale.fromArray(size);it.obj.rotation.set(0,0,0);
+    it.v.fromArray(v);it.life=2.6;
+    it.spin.set(Math.random()-.5,Math.random()-.5,Math.random()-.5).multiplyScalar(spin);
+    chips.setColorAt(i,new THREE.Color(color));chips.instanceColor.needsUpdate=true;
+    return it;
+  }
+  function burst(hit,a,energy=1){
+    const p=new THREE.Vector3(hit.x,hit.y,hit.z);
+    const side=Math.sign(a.lat),crash=a.kind==='wall';
+    const tint=a.kind==='steel'?0x426174:0xc6b5a2;
+    if(a.kind==='sign'){
+      const board=piece(new THREE.Vector3(a.x,9,a.z),[8,5,.65],[-side*5,1,-6],0xb3372d);
+      board.spin.x=2.8;
+    } else if(a.kind==='steel'||a.kind==='signal'){
+      const w=a.kind==='steel'?3.7:1.4;
+      const shaft=piece(new THREE.Vector3(a.x,6,a.z),[w,11,w],[-side*4,1,-4],tint);
+      shaft.spin.set(-1.7,.2,side*1.25);
+      piece(new THREE.Vector3(a.x,12,a.z),[w+1,2,w+1],[side*2,2,-4],0x42474d);
+    }
+    for(let i=0;i<(crash?42:17);i++){
+      const r=Math.random(),scale=(crash ? .12 : .08)+r*r*(crash ? .9 : 1.5);
+      const at=p.clone();at.x+=(Math.random()-.5)*(crash?6:2);at.y+=(Math.random()-.5)*4;
+      piece(at,[scale,scale*(.3+Math.random()),scale*.62],
+        [((Math.random()-.5)*15-side*5)*energy,Math.random()*10*energy,(Math.random()-.6)*18*energy],
+        crash&&i%4===0?0xffb526:i%3?tint:0x273a46,12);
+    }
+    dust.emit(p,new THREE.Vector3(-side*3,1,0),crash?10:5);
+  }
+  function update(dt){
+    if(!chips.visible)return 0;
+    let live=0;
+    for(let i=0;i<count;i++){
+      const it=pieces[i];it.life-=dt;
+      if(it.life<=0) {it.obj.scale.setScalar(0);it.obj.position.y=-100;}
+      else{
+        live++;
+        it.v.y-=9.81*dt;
+        it.obj.position.addScaledVector(it.v,dt);
+        const r=it.obj.rotation;
+        r.x+=it.spin.x*dt;r.y+=it.spin.y*dt;r.z+=it.spin.z*dt;
+        if(it.obj.position.y<.2 && it.v.y<0 && it.life>1){
+          it.obj.position.y=.2;it.v.y*=-.31;it.spin.multiplyScalar(.65);
+        }
+      }
+      it.obj.updateMatrix();chips.setMatrixAt(i,it.obj.matrix);
+    }
+    chips.visible=live>0;chips.instanceMatrix.needsUpdate=true;
+    dust.step(dt);
+    return live;
+  }
+  return {burst,update,reset(){for(const it of pieces)it.life=0;dust.step(2);}};
 }

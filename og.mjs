@@ -10,7 +10,7 @@ await p.goto('http://localhost:5791/?bot=1&lang=en'); await p.waitForFunction(()
 await p.evaluate(() => { lb.skipHow(); lb.start() }); await p.waitForFunction(() => lb.mode === 'intro'); await p.evaluate(() => lb.fastIntro())
 await p.waitForFunction(() => lb.mode === 'play')
 // 両方張って張力が高い瞬間（終盤の手前）で止める
-await p.waitForFunction(() => lb.g.s > 640 && lb.g.L.st === 'conn' && lb.g.R.st === 'conn' && lb.g.L.T > 0.95 && lb.g.R.T > 0.9, null, { timeout: 60000, polling: 16 })
+await p.waitForFunction(() => lb.g.s > 120 && lb.g.pull.L > .45 && lb.g.pull.R > .45, null, { timeout: 60000, polling: 16 })
 await p.evaluate(() => lb.dbg.pause(true))
 await p.waitForTimeout(300)
 await p.evaluate(() => {
