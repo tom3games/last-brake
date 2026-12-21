@@ -107,14 +107,14 @@ assert.equal(targets[pier.id].kind,'pier')
 ok('空は無効、地面・線路・高架・トンネル・橋脚は有効')
 const many=newGame()
 for(let i=0;i<15;i++)fire(many,hit)
-assert.equal(many.wires.length,P.capacity)
-assert.equal(many.wires[0].serial,16-P.capacity)
-ok('同時本数の上限と再発射')
+assert.equal(many.wires.length,15)
+assert.ok(many.wires.every((w,i)=>i===14||w.side!==many.wires[14].side||w.slack>0))
+ok('何本でも張れる・撃つと同じ側がゆるむ')
 for(const style of ['idle','mash','focus','novice','weak','expert','human']){
   const wins=Array.from({length:100},(_,i)=>run(style,i+1)).filter(r=>r.win)
-  const [min,max]={idle:[0,0],mash:[20,30],focus:[20,30],novice:[25,42],weak:[0,15],expert:[97,100],human:[63,77]}[style]
+  const [min,max]={idle:[0,0],mash:[28,50],focus:[48,72],novice:[22,42],weak:[0,15],expert:[97,100],human:[88,100]}[style]
   assert(wins.length>=min&&wins.length<=max,style+' '+wins.length)
-  assert(wins.every(r=>r.vEnd===0&&r.left>0&&r.time>=40&&r.time<=60))
+  assert(wins.every(r=>r.vEnd===0&&r.left>0&&r.time>=40&&r.time<=70))
   ok(style+' '+wins.length+'/100')
 }
 // 別実装の Three.Raycaster と比較。カーブ中もカメラから最前面への距離と対象が合うか。

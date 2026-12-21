@@ -2,7 +2,7 @@
 import { targets, trackAt, deckZ, choices, lengthM } from './targets.js';
 import { beyondSign } from './overrun.js';
 export const DT=1/60;
-export const P={ v0:300/3.6,len:lengthM,natural:.30,force:1,kick:.85,limit:1.3625,capacity:4,warnT:.85,breakT:1.04 };
+export const P={ v0:300/3.6,len:lengthM,natural:.30,force:3.6,kick:.85,limit:1.3625,capacity:40,share:.72,surface:.5,slack:.7,loose:0,warnT:.85,breakT:1.04 };
 export function newGame(){
   return {s:0,v:P.v0,time:0,a:0,B:0,over:false,win:false,ev:[],
     wires:[],damage:{},dead:{},pull:{L:0,R:0},
@@ -18,6 +18,8 @@ export function fire(g,hit){
   // 長い床・レールは刺した周辺だけが欠ける。別の区間には傷を伝えない。
   const key=targets[hit.id].fixed?[hit.id,Math.floor(hit.x/4),Math.floor(hit.y/4),Math.floor(hit.z/4)].join('/') : String(hit.id);
   const wire={...hit,key,side,age:0,T:0,taut:0,flight:Math.max(.08,Math.min(.2,distance/3200)),stretch:0,serial:++g.stats.wires};
+  // 撃つ瞬間、同じ側の手は握り直すので、その手のワイヤーが一瞬ゆるむ。
+  for(const o of g.wires) if(o.side===side) o.slack=P.slack;
   if(g.wires.length>=P.capacity) g.ev.push({k:'release',wire:g.wires.shift()});
   g.wires.push(wire);
   return wire;
@@ -30,6 +32,9 @@ export function planShot(g,delay,weak=false,aspect){
   const near=g.s+24+g.v*delay*DT;
   return choices(g,weak,aspect).find(o=>o.a.d>near&&!g.wires.some(w=>w.id===o.a.id));
 }
+
+// 丈夫な物ほど強く引ける。路面や地面は刺さっても削れて滑る。
+function hold(a){ return a.fixed ? P.surface : Math.min(1,Math.max(.3,.3+.3*Math.log10(a.hp/.035))); }
 
 export function step(g){
   g.ev.length=0;
@@ -68,6 +73,7 @@ export function step(g){
   }
   const pull=g.pull;
   pull.L=pull.R=0;
+  const pulls=[];
   for(let i=g.wires.length-1;i>=0;i--){
     const w=g.wires[i];
     if(!w.warned && (w.T>=P.warnT || g.damage[w.key]>=.38*targets[w.id].hp)){
@@ -82,9 +88,13 @@ export function step(g){
     } else if(w.T){
       // 最初の食いつきから持続制動へ。限界に近づくとクラッチが滑る。
       const grip=Math.min(.8,w.T*1.55,1.52-w.T);
-      pull[w.side]+=(grip+P.kick*Math.exp(-w.taut/.35))*w.cos;
+      const loose=w.slack>0?(w.slack-=DT,P.loose):1;
+      pulls.push([(grip+P.kick*Math.exp(-w.taut/.35))*w.cos*hold(targets[w.id])*loose,w.side]);
     }
   }
+  // 何本でも張れる。効くのは強い順で、本数が増えるほど1本あたりの効きは落ちる。
+  pulls.sort((a,b)=>b[0]-a[0]);
+  pulls.forEach(([f,side],k)=>{pull[side]+=f*P.share**k;});
   g.B+=(Math.tanh((pull.R-pull.L)*.8)-g.B)*DT*6;
   g.stats.maxB=Math.max(g.stats.maxB,Math.abs(g.B));
   g.a=P.natural+P.limit*Math.tanh(P.force*(pull.L+pull.R)/P.limit);

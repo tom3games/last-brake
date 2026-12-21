@@ -18,7 +18,7 @@ export function run(style,seed=1){
         next=i+Math.round(36*(.7+.6*rand()));
       } else if(style==='mash'||style==='focus'){
         fire(g,screenRay(g,rand(),style==='focus' ? .12+rand()*.35 : rand()));
-        next=i+5+Math.floor(rand()*5);
+        next=i+14+Math.floor(rand()*12);
       } else if(plan){
         // 追視した物が隠れた場合も、その位置をタップ。狙いには指先のずれを加える。
         const p=project(g,plan.a,plan.y);

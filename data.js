@@ -10,7 +10,7 @@ window.LB_TXT = {
     go: '出動',
     howPages: [
       ['壁、窓、看板、地面もタップ。空以外の街のどこにでも刺さる', '手を離しても大丈夫。刺さると列車が減速する'],
-      ['黄黒の鉄脚は丈夫。窓や看板は壊れやすい', '別々の場所に最大4本。5本目で一番古いワイヤーが外れる'],
+      ['黄黒の鉄脚は丈夫。窓や看板は壊れやすい', '何本でも張れる。撃つたびにその手のワイヤーが一瞬ゆるむ'],
       ['背中の灯りは青が発射、黄が制動。ひびや赤い灯りが見えたら次の場所へ', '終端まで2,200m。停止看板の手前で止めよう'],
     ],
     tut: '街をタップ。壁も地面も狙える',
@@ -43,7 +43,7 @@ window.LB_TXT = {
     go: 'DEPLOY',
     howPages: [
       ['Tap any surface in the city, even a window or the ground. Only the sky is out of reach.', 'Lift your finger. Braking starts when the cable hits.'],
-      ['Striped steel piers hold longer than windows or signs.', 'Hook up to four spots. A fifth shot releases the oldest cable.'],
+      ['Striped steel piers hold longer than windows or signs.', 'Hook as many as you like. Each shot loosens that hand for a moment.'],
       ['Back lights turn from blue to yellow as you brake. See cracks or a red light? Tap a new spot.', 'Stop before the sign, 2,200 m ahead.'],
     ],
     tut: 'Tap the city, from rooftops to rails',
@@ -76,7 +76,7 @@ window.LB_TXT = {
     go: '출동',
     howPages: [
       ['벽, 창문, 간판, 바닥을 탭하자. 하늘을 빼고 어디든 와이어가 꽂힌다.', '손을 떼도 된다. 꽂히는 순간부터 속도가 줄어든다.'],
-      ['노란 줄무늬 철제 교각은 창문이나 간판보다 오래 버틴다.', '서로 다른 곳에 최대 4개까지 걸자. 다섯 번째를 쏘면 첫 와이어가 풀린다.'],
+      ['노란 줄무늬 철제 교각은 창문이나 간판보다 오래 버틴다.', '와이어는 몇 개든 걸 수 있다. 쏠 때마다 그 손의 와이어가 잠깐 느슨해진다.'],
       ['등의 불빛이 파란색에서 노란색으로 바뀌면 제동 중이다. 금이 가거나 빨간불이 켜지면 다른 곳을 탭하자.', '종점까지 2,200m. 정지 표지판 앞에서 멈추자.'],
     ],
     tut: '벽이나 바닥 등 원하는 곳을 탭하세요',
