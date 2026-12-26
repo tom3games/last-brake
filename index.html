@@ -70,6 +70,15 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 #hud .spd .u{font-size:12px;font-weight:700;letter-spacing:.12em;margin-left:4px;color:rgba(238,242,246,.8)}
 #hud .dist{margin-top:4px;font-size:15px;font-weight:700;letter-spacing:.08em;text-shadow:0 1px 8px rgba(0,0,0,.6)}
 #hud .dist.warn{color:var(--red)}
+#hud .spd .v{display:inline-block;transition:color .25s}
+#hud .spd .v.brake{color:var(--amber);text-shadow:0 0 18px rgba(255,181,71,.55),0 2px 12px rgba(0,0,0,.5)}
+#hud .spd .v.pop{animation:spop .42s ease-out}
+@keyframes spop{0%{transform:scale(1.32)}100%{transform:scale(1)}}
+#hud .brk{display:inline-flex;flex-direction:column;gap:2px;margin-left:8px;vertical-align:4px}
+#hud .brk i{display:block;width:15px;height:8px;background:var(--amber);clip-path:polygon(0 0,100% 0,50% 100%);opacity:.12;transition:opacity .15s}
+#hud .brk i.on{opacity:1;animation:bdn .45s linear infinite}
+@keyframes bdn{0%{transform:translateY(-3px)}100%{transform:translateY(3px)}}
+#brakeVig{position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at 50% 55%,transparent 52%,rgba(255,150,40,.34) 100%)}
 #hud .track{position:absolute;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 92px);width:58%;height:3px;background:rgba(238,242,246,.22)}
 #hud .track i{position:absolute;left:0;top:0;bottom:0;background:var(--amber)}
 #hud .track b{position:absolute;right:0;top:-5px;width:2px;height:13px;background:var(--red)}
@@ -159,11 +168,11 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 </div>
 
 <div id="hud" class="scr" hidden>
-  <div class="spd"><span class="v num" id="hSpd">300</span><span class="u">KM/H</span>
+  <div class="spd"><span class="v num" id="hSpd">300</span><span class="u">KM/H</span><span class="brk" id="hBrk"><i></i><i></i><i></i></span>
     <div class="dist num" id="hDist">2200 m</div></div>
   <div class="track"><i id="hProg"></i><b></b></div>
   <div id="tut" hidden><span id="finger"></span><span id="hint"></span></div>
-  <div id="warnflash"></div>
+  <div id="brakeVig"></div><div id="warnflash"></div>
   <div id="cine" hidden><div class="bars"></div><div class="big num" id="cBig"></div><div class="tag" id="cTag"></div><div id="skip"></div></div>
 </div>
 <div id="pad" hidden></div>
@@ -222,7 +231,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 }</script>
 <script src="data.js?v=7"></script>
 <script src="sfx.js?v=2"></script>
-<script type="module" src="js/main.js?v=8"></script>
+<script type="module" src="js/main.js?v=9"></script>
 <script src="support.js?v=1" data-ja="缶コーヒー" data-en="a coffee" data-ko="커피"></script>
 </body>
 </html>

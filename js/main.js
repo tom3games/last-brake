@@ -203,7 +203,7 @@ $('bShare').onclick = () => {
 
 function beginRun() {
   g = newGame();
-  ui.nextGroan=0;ui.nextCreak=0;
+  ui.nextGroan=0;ui.nextCreak=0;ui.brk=0;ui.band=6;ui.nextSqueal=0;
   W.reset();W.barrier.update(0,0);W.collapse();ui.fall=null;
   for(const car of train.userData.cars){car.position.y=0;car.rotation.x=0;}
   debris.reset();tails=[];ui.shake=ui.flash=ui.endT=0;
@@ -355,7 +355,15 @@ function showResult() {
 function updateHud(){
   const left=P.len-g.s;
   $('hud').classList.toggle('stopped',g.win);
-  $('hSpd').textContent=String(g.v ? Math.max(1,Math.round(g.v*3.6)) : 0);
+  const kmh=g.v ? Math.max(1,Math.round(g.v*3.6)) : 0, sp=$('hSpd');
+  sp.textContent=String(kmh);
+  // 減速の強さ: 数字を琥珀色に、▼を1〜3個灯し、画面の縁を薄く光らせる。50km/h 落ちるごとに数字が弾む。
+  const br=ui.brk||0, on=br>.06?(br>.4?(br>.72?3:2):1):0;
+  sp.classList.toggle('brake',on>0);
+  $('hBrk').querySelectorAll('i').forEach((el,i)=>el.classList.toggle('on',i<on));
+  $('brakeVig').style.opacity=(mode==='play'?Math.min(1,br*1.2):0).toFixed(2);
+  const band=Math.floor(kmh/50);
+  if(mode==='play'&&band<ui.band){ui.band=band;sp.classList.remove('pop');void sp.offsetWidth;sp.classList.add('pop');if(g.v>1)Snd.play('clank',{vol:.22,rate:1.5});}
   $('hDist').textContent=left.toFixed(left<30?1:0)+' m';
   $('hDist').classList.toggle('warn',left<100&&!g.win);
   $('hProg').style.width=(g.s/P.len*100)+'%';
@@ -502,6 +510,11 @@ function sounds(dt) {
   loopSet('run', !vVis&&ui.win ? .0001 : (1-air)*(.06+sp*.38), 0.55 + sp * 0.8);
   loopSet('wind', ui.fall && ui.endT>=ui.fall.impact ? .035 : .04+sp*.3+air*.35, .8+sp*.4+air*.35);
   const playing = mode === 'play';
+  // 減速の強い間は、ブレーキのきしみを間をあけて鳴らす（低速の唸りは下の別処理）。
+  if(playing&&g.v>=11&&ui.brk>.3&&g.time>=ui.nextSqueal){
+    ui.nextSqueal=g.time+1.1+Math.random()*.5;
+    Snd.play('screech',{vol:.1+ui.brk*.22,rate:1.25+(g.v/P.v0)*.35});
+  }
   if(playing&&g.v<11&&g.time>=ui.nextGroan){
     ui.nextGroan=g.time+1.65;
     Snd.play('screech',{vol:.38,rate:.94-g.v*.022});
@@ -627,6 +640,13 @@ function frame(now) {
     while(stepReq>0 && mode==='play'){simulate();stepReq--;}
     stepReq=0;
     sVis = g.s; vVis = g.v;
+    const brTarget=Math.max(0,Math.min(1,((g.a||P.natural)-P.natural)/P.limit));
+    ui.brk+=(brTarget-ui.brk)*Math.min(1,dt*8);
+    // 減速中は前の台車の両側から火花を散らす（強いほど多く・速いほど後ろへ流れる）。
+    if(ui.brk>.08&&g.v>2){
+      const n=Math.random()<dt*60*ui.brk*(lowEnd?.6:1)?(ui.brk>.5?3:2):0;
+      for(const sd of [-1,1])if(n)sparks.emit(v3.set(sd*.95,.35,NOSE+2.5),v4.set(sd*(1.5+Math.random()*3),1.2+Math.random()*2.2,g.v*.55),n,1.6,[1,.85,.55]);
+    }
     ui.flash = Math.max(0, ui.flash - dt * 1.6);
     if (mode==='play' && P.len - g.s < 100) ui.flash = Math.max(ui.flash, 0.2 + 0.2 * Math.sin(clock * 9));
   } else if (mode === 'end') {
